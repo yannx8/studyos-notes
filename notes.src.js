@@ -1708,6 +1708,8 @@ module.exports = class StudyOSNotes extends Plugin {
 	}
 	/** Obsidian open on the PC: tell Hivi's cloud relay (so it can say "PC on, bot stopped") and wake the bot if it stopped. */
 	async heartbeat() {
+		// Only the StudyOS vault ships Hivi: in any other vault nothing below runs, and ~/.studyos/config.json is never opened.
+		if (!(await this.app.vault.adapter.exists("00 System/scripts/tools/telegram-inbox.js"))) return;
 		const req = window.require, fs = req("fs"), path = req("path"), os = req("os");
 		// Syncthing starts with Obsidian on the PC (the student's choice, 2026-11-22), hidden.
 		this.photos.loadCore().then((core) => core && core.syncModule && core.syncModule(this.app)).then((S) => S && S.startWithObsidian(this.app)).catch(() => {});
