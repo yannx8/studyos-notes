@@ -1,4 +1,3 @@
-// Copyright (c) 2026 Y-Labs. See LICENSE (PolyForm Noncommercial 1.0.0).
 // [character, "name aliases…"]: \name in a note suggests the character. Names in English (with common alternatives).
 module.exports = [
 	["Greek", [
@@ -17,15 +16,17 @@ module.exports = [
 		["⇑", "Uparrow"], ["⇓", "Downarrow"], ["⤳", "leadsto"],
 	]],
 	["Logic", [
-		["∀", "forall for all every"], ["∃", "exists there is"], ["∄", "nexists no"], ["¬", "not neg lnot"], ["∧", "and wedge land"], ["∨", "or vee lor"],
-		["⊕", "xor oplus"], ["⊤", "top true"], ["⊥", "bot false perp bottom"], ["⊢", "vdash turnstile proves yields"], ["⊣", "dashv"], ["⊨", "models vDash entails"],
-		["∴", "therefore"], ["∵", "because since"], ["≡", "equiv identical congruent"], ["⊼", "nand"], ["⊽", "nor"], ["□", "box square necessarily qed"], ["◇", "diamond possibly"], ["∎", "qed end-of-proof"],
+		["∀", "forall for all every quantifier"], ["∃", "exists there is quantifier"], ["∃!", "exists-unique unique"], ["∄", "nexists no"], ["¬", "not neg lnot negation"], ["∧", "and wedge land conjunction"], ["∨", "or vee lor disjunction"],
+		["⊕", "xor oplus exclusive-or"], ["⊻", "veebar xor exclusive-or exclusive-disjunction"], ["⊤", "top true"], ["⊥", "bot false perp bottom"], ["⊢", "vdash turnstile proves yields"], ["⊬", "nvdash not-proves"], ["⊣", "dashv"], ["⊨", "models vDash entails"], ["⊭", "nmodels not-entails"],
+		["∴", "therefore"], ["∵", "because since"], ["≡", "equiv identical congruent logically-equivalent"], ["≢", "nequiv not-equivalent"], ["⇏", "nimplies not-implies"], ["↮", "niff not-iff"], ["⊼", "nand"], ["⊽", "nor"], ["□", "box square necessarily qed"], ["◇", "diamond possibly"], ["∎", "qed end-of-proof"],
+		["̅", "bar overline negation-bar complement-bar"],
 	]],
 	["Sets", [
 		["∈", "in element belongs"], ["∉", "notin not-in"], ["∋", "ni contains owns"], ["⊂", "subset"], ["⊃", "supset"], ["⊆", "subseteq"], ["⊇", "supseteq"],
 		["⊄", "nsubset not-subset"], ["⊊", "subsetneq proper-subset"], ["∪", "cup union"], ["∩", "cap intersection inter"], ["∖", "setminus minus difference"], ["∅", "emptyset empty null-set varnothing"],
 		["ℕ", "N naturals natural"], ["ℤ", "Z integers"], ["ℚ", "Q rationals"], ["ℝ", "R reals real"], ["ℂ", "C complex"], ["℘", "powerset wp"], ["⋃", "bigcup big-union"], ["⋂", "bigcap big-intersection"],
 		["×", "times cartesian product cross"], ["∁", "complement"], ["ℵ", "aleph"],
+		["⊈", "nsubseteq not-subseteq"], ["⊉", "nsupseteq"], ["⊋", "supsetneq proper-superset"], ["⊖", "symdiff symmetric-difference ominus"], ["⊎", "uplus disjoint-union multiset"], ["ℙ", "P primes probability"], ["⊓", "sqcap meet"], ["⊔", "sqcup join"],
 	]],
 	["Relations", [
 		["≤", "le leq less-equal"], ["≥", "ge geq greater-equal"], ["≠", "ne neq not-equal different"], ["≈", "approx about"], ["≅", "cong isomorphic"], ["∼", "sim similar tilde"],
