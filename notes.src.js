@@ -1787,14 +1787,11 @@ module.exports = class StudyOSNotes extends Plugin {
 	vaultPhrases() {
 		return this.phrases("", 600000);
 	}
-	/** The bundled English and French word lists; null until read (once, in the background). */
+	/** The English and French word lists built into this file; null until parsed (once, just after the first call). */
 	lexicon() {
 		if (this._lex === undefined) {
 			this._lex = null;
-			const read = (lang) => this.app.vault.adapter.read(`${this.manifest.dir}/words/${lang}.txt`).catch(() => "");
-			Promise.all([read("en"), read("fr")])
-				.then(([en, fr]) => { this._lex = new Lexicon({ en, fr }); })
-				.catch((e) => console.warn("[StudyOS Notes] word lists", e));
+			setTimeout(() => { try { this._lex = new Lexicon(WORD_LISTS); } catch (e) { console.warn("[StudyOS Notes] word lists", e); } }, 0);
 		}
 		return this._lex;
 	}
