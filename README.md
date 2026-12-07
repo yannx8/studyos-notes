@@ -9,8 +9,16 @@ Made by a student, for students (maths, engineering, computer science, any cours
 ## Start in 30 seconds
 
 1. Settings > Community plugins > Browse > search **StudyOS Notes** > Install > Enable.
-2. Open a note and add `numbered: true` (or `type: lecture`) to its properties. This turns on the class-note features. You can also turn them on for every note in the plugin settings.
-3. Type `/` at the start of a line. Done.
+2. In any note, type `/` at the start of a line (blocks) or `\sigma` (symbols). That works everywhere.
+3. For the class-note features below, give the note the property `type: lecture` (or `type: class-note`).
+
+## What works where
+
+**In every note:** the `/` blocks menu, symbols by name, arrows and signs as you type (`->`, `x^2`, `q_0`), tables you can grow, the formatting bar, lettered lists, Attach.
+
+**In class notes** (a note with `type: lecture` or `type: class-note`): numbered headings that stay in order, line-start shortcuts, word completion and typo fixes learned from your own notes, Format note (AI), Pages per class day.
+
+**In the StudyOS vault only:** Photos → notes (it files each photo into the right course and lecture, so it needs the StudyOS course structure), course-aware quick search, phone/PC sync merge. Outside that vault these commands tell you so and do nothing.
 
 ## What you get
 
@@ -18,21 +26,20 @@ Made by a student, for students (maths, engineering, computer science, any cours
 - **`/` menu of study blocks.** Part, Section, Definition, Example, Important, Exam tip, Exercise (numbered), Solution (folded), Theorem, Method, Summary, Self-test, Table, Formula, lists, Code, Drawing (Excalidraw), Mind map (canvas), Board photo, Divider. A few letters filter it: `/def`, `/ex`, `/tab`.
 - **About 260 symbols by name.** `\sigma` σ, `\in` ∈, `\to` →. Greek, arrows, logic, sets, relations, operators, fractions, units. `\` alone lists the symbols already in your note, then your recent ones.
 - **Signs as you type.** `->` becomes →, `=>` ⇒, `<=` ≤, `>=` ≥, `!=` ≠, `x^2` x², `q_0` q₀, `x^{n+1}` xⁿ⁺¹. Ctrl+Z gives back what you typed.
-- **Numbered headings that stay in order.** `##` + space starts a part (I.), `###` a section (1.), `####` a subsection (1.1). Four numbering styles.
 - **Tables you can grow.** `/table` picks the size on a grid. Hover a table for a bar to add or delete rows and columns.
-- **Lettered lists.** `a)` then Enter gives `b)`.
-- **Formatting bar** over any selection: bold, highlight, italic, strike, code, superscript, subscript, math.
-- **Writing help that learns from your own notes**, offline, in any language: word completion, next-word prediction, obvious typo fixes. Each part can be turned off.
+- **Formatting bar** over any selection: bold, highlight, italic, strike, code, superscript, subscript, math, and braces with a label on formulas.
+- **Numbered headings** (class notes): `##` + space starts a part (I.), `###` a section (1.), `####` a subsection (1.1). Four numbering styles. Lettered lists: `a)` then Enter gives `b)`.
+- **Writing help** (class notes): word completion in grey, next-word prediction and obvious typo fixes, learned from your own notes, offline, in any language. Each part can be turned off.
+- **Format note** (class notes, needs your own Gemini or Groq key): tidies a messy lecture note. Leave a line like `@ai add a comparison table` to steer it.
 
-### Capture and organise
-- **Photos → notes.** Take photos of the board or a notebook page, or import a friend's notes. The photos are saved at once, even offline. When you are online an AI model reads them and proposes where each part belongs: a section of an existing lecture, or a new lecture. You review, then insert. Needs your own free Gemini or Groq key (see Privacy below).
-- **Format note.** Messy typed lecture notes become structured study notes in one command (same keys).
-- **Quick search** (Ctrl+Shift+K): one window over courses, lectures, TD, TP, exams and assignments, in English and French.
-- **Phone and PC in sync.** If you use Syncthing, notes edited on both devices are merged instead of duplicated.
+### Capture and organise (StudyOS vault)
+- **Photos → notes.** Photos of the board or a notebook page are saved at once, even offline. When online an AI model reads them and proposes where each part belongs, with sketches cropped out as images. You review, then insert.
+- **Quick search** (Ctrl+Shift+K): courses, lectures, TD, TP, exams and assignments, English and French.
+- **Phone and PC in sync.** With Syncthing, notes edited on both devices are merged instead of duplicated.
 
 ## Commands
 
-Highlight selection, insert a table, add or delete a row or column, renumber headings, insert a block, Photos → notes, attach a photo or file, quick search. Hotkeys are yours to set in Settings > Hotkeys (only quick search has a default).
+Highlight selection, insert a table, add or delete a row or column, renumber headings, insert a block, Photos → notes, attach a photo or file, quick search. Defaults: Ctrl+Shift+K quick search, Ctrl+Alt+T insert a table. Set your own in Settings > Hotkeys.
 
 ## Screenshots
 
