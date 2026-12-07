@@ -3,8 +3,8 @@
 	"name": "StudyOS Notes",
 	"version": "1.1.2",
 	"minAppVersion": "1.5.0",
-	"description": "Fast class notes: a / menu of study blocks, symbols by name, numbered headings, tables you can grow, a formatting bar.",
-	"author": "Y-Labs",
+	"description": "Take class notes faster: type / for study blocks (definition, theorem, exercise), \\ for math symbols, numbered headings, growable tables, and turn photos of the board into notes.",
+	"author": "Yann Djoko",
 	"authorUrl": "https://github.com/yannx8",
 	"isDesktopOnly": false,
 	"fundingUrl": {
