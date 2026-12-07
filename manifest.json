@@ -1,7 +1,7 @@
 {
 	"id": "studyos-notes",
 	"name": "StudyOS Notes",
-	"version": "1.1.2",
+	"version": "1.1.3",
 	"minAppVersion": "1.5.0",
 	"description": "Take class notes faster: type / for study blocks (definition, theorem, exercise), \\ for math symbols, numbered headings, growable tables, and turn photos of the board into notes.",
 	"author": "Yann Djoko",
