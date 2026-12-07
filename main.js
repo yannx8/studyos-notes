@@ -251,9 +251,6 @@ const BLOCKS = [
 	["Code", "", "code", "program snippet programme", (ed, p) => put(ed, p, "```\n", "\n```")],
 	["Drawing", "Excalidraw, opens beside", "pen-tool", "draw sketch excalidraw diagram figure dessin schéma", (ed, p, pl) => pl.drawing(ed, p)],
 	["Mind map", "Canvas, opens beside", "layout-dashboard", "canvas map carte mentale", (ed, p, pl) => pl.canvas(ed, p)],
-	["Class now", "a dated class marker (make-up class, no timetable)", "calendar-plus", "class date session today now marker cours séance maintenant", (ed, p, pl) => pl.classNow()],
-	["Attach", "a photo or a file from this device, at the cursor", "paperclip", "attach photo file image picture upload gallery joindre fichier", (ed, p, pl) => pl.attach()],
-	["Board photo", "read, placed in the right lecture", "camera", "photo picture snap image tableau-photo", (ed, p, pl) => pl.photos.capture()],
 	["Divider", "", "minus", "line separator hr séparateur trait", (ed, p) => put(ed, p, "---\n")],
 ];
 
@@ -1609,45 +1606,6 @@ module.exports = class StudyOSNotes extends Plugin {
 		setTimeout(() => this.app.vault.offref(ref), 20000);
 	}
 
-	/**
-	 * Timetables sent to Hivi: he leaves .studyos/import-jobs/<id>.json; StudyOS imports the PDF here (the week, its
-	 * sessions, new courses; the PDF moves to Timetable/PDF) without asking, and the outcome goes to
-	 * .studyos/photo-done/<id>.json, where Hivi edits his Telegram message with it.
-	 */
-	async importJobs() {
-		const a = this.app.vault.adapter, dir = ".studyos/import-jobs";
-		if (this.importing || !(await a.exists(dir))) return;
-		this.importing = true;
-		try {
-			for (const p of (await a.list(dir)).files.filter((f) => f.endsWith(".json"))) {
-				let job;
-				try { job = JSON.parse(await a.read(p)); } catch (e) { await a.remove(p); continue; }
-				const out = { kind: "timetable", text: "", note: "" };
-				try {
-					const file = this.app.vault.getAbstractFileByPath(job.file);
-					if (!file) throw new Error(`le PDF n'est plus dans le coffre (${job.file})`);
-					if (!(window.__studyos && window.__studyos.mod)) {
-						const code = await a.read("00 System/scripts/studyos/views/_load.js");
-						await new (Object.getPrototypeOf(async () => {}).constructor)("app", code)(this.app);
-					}
-					const core = window.__studyos.mod.core, said = [];
-					// The student sent it on purpose: a week already imported is replaced, a choice takes the first answer.
-					const ui = { notify: (t) => said.push(String(t)), confirm: async () => true, pick: async (labels, values) => (values || labels)[0], form: async () => { throw new Error("une question à te poser dans Obsidian"); } };
-					const r = await core.runEndpoint(this.app, "importTimetable", { file, force: true, ui });
-					if (!r) throw new Error(said.join(" ") || "l'import n'a rien donné");
-					const weekNote = r.path || (r.file && r.file.path) || "";
-					const created = (r.created || []).length ? ` Nouveau cours : ${r.created.join(", ")}.` : "";
-					out.text = `Emploi du temps importé : semaine ${r.week ? r.week.number : ""}${r.replaced ? " (remplacée)" : ""}, ${r.page ? r.page.sessions.length : "?"} cours pour ta classe.${created} Tes rappels de cours suivent.`;
-					out.note = weekNote;
-				} catch (e) {
-					out.text = `Je n'ai pas pu importer l'emploi du temps : ${e.message}. Il est dans ton Inbox, le bouton Import le reprend.`;
-				}
-				await a.mkdir(".studyos/photo-done").catch(() => {});
-				await a.write(`.studyos/photo-done/${job.id}.json`, JSON.stringify(out));
-				await a.remove(p);
-			}
-		} finally { this.importing = false; }
-	}
 
 	/** This device's keys file (never synced), and the one-time copy of keys still in data.json. */
 	async readSecrets(data) {
@@ -1726,14 +1684,6 @@ module.exports = class StudyOSNotes extends Plugin {
 		this.addSettingTab(new Settings(this));
 		// Photos → notes: camera / import, an offline queue read when online, a review before inserting.
 		this.photos = new Photos(this);
-		this.addRibbonIcon("camera", "Photos → notes", () => this.photos.capture());
-		this.photoStatus = this.addStatusBarItem();
-		this.photoStatus.addClass("mod-clickable");
-		this.photoStatus.addEventListener("click", () => this.photos.reviewNext());
-		this.addCommand({ id: "photo-camera", name: "Photos → notes: take photos", callback: () => this.photos.capture({ camera: true }) });
-		this.addCommand({ id: "photo-import", name: "Photos → notes: import photos (gallery, a friend's notes)", callback: () => this.photos.capture({ camera: false }) });
-		this.addCommand({ id: "photo-review", name: "Photos → notes: review what was read", callback: () => this.photos.reviewNext() });
-		this.addCommand({ id: "attach", name: "Attach a photo or file to this note", icon: "paperclip", callback: () => this.attach() });
 		this.addCommand({ id: "quick-search", name: "Quick search: courses, lectures, TD, TP, exams, assignments", icon: "search", hotkeys: [{ modifiers: ["Mod", "Shift"], key: "K" }], callback: () => new QuickSearch(this.app).open() });
 		// Phone ↔ PC: conflict copies merged as Syncthing drops them, duplicate lectures merged, numbers kept unique.
 		this.sync = new SyncGuard(this);
@@ -1755,38 +1705,11 @@ module.exports = class StudyOSNotes extends Plugin {
 		});
 		this.registerDomEvent(window, "online", () => this.photos.process());
 		this.registerInterval(window.setInterval(() => this.photos.process(), 5 * 60 * 1000));
-		if (!this.app.isMobile) {
-			this.app.workspace.onLayoutReady(() => this.importJobs().catch((e) => console.warn("[StudyOS] timetable job", e)));
-			this.registerInterval(window.setInterval(() => this.importJobs().catch((e) => console.warn("[StudyOS] timetable job", e)), 10000));
-		}
 		// Files dropped or pasted from the computer: Obsidian writes its copy, then the original goes to the Recycle Bin.
 		if (!this.app.isMobile) {
 			this.registerDomEvent(document, "drop", (e) => this.moveOriginals(e.dataTransfer), true);
 			this.registerDomEvent(document, "paste", (e) => this.moveOriginals(e.clipboardData), true);
 		}
-		if (!this.app.isMobile) {
-			this.app.workspace.onLayoutReady(() => this.heartbeat());
-			this.registerInterval(window.setInterval(() => this.heartbeat(), 5 * 60 * 1000));
-		}
-	}
-	/** Obsidian open on the PC: tell Hivi's cloud relay (so it can say "PC on, bot stopped") and wake the bot if it stopped. */
-	async heartbeat() {
-		// Only the StudyOS vault ships Hivi: in any other vault nothing below runs, and ~/.studyos/config.json is never opened.
-		if (!(await this.app.vault.adapter.exists("00 System/scripts/tools/telegram-inbox.js"))) return;
-		const req = window.require, fs = req("fs"), path = req("path"), os = req("os");
-		// Syncthing starts with Obsidian on the PC (the student's choice, 2026-11-22), hidden.
-		this.photos.loadCore().then((core) => core && core.syncModule && core.syncModule(this.app)).then((S) => S && S.startWithObsidian(this.app)).catch(() => {});
-		let cfg = {};
-		try { cfg = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".studyos/config.json"), "utf8")); } catch (e) { return; }
-		if (cfg.STUDYOS_URL && cfg.STUDYOS_PC_KEY)
-			requestUrl({ url: `${cfg.STUDYOS_URL}/beat`, method: "POST", headers: { authorization: `Bearer ${cfg.STUDYOS_PC_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ who: "obsidian" }), throw: false }).catch(() => {});
-		const up = await requestUrl({ url: "http://127.0.0.1:47821/api/status", headers: { "x-studyos": "1" }, throw: false }).then((r) => r.status === 200, () => false);
-		if (up || !cfg.TG_TOKEN || Date.now() - (this.wokeAt || 0) < 10 * 60 * 1000) return;
-		const script = path.join(this.app.vault.adapter.getBasePath(), "00 System/scripts/tools/telegram-inbox.js");
-		if (!fs.existsSync(script)) return;
-		this.wokeAt = Date.now();
-		req("child_process").spawn("node", [script], { detached: true, stdio: "ignore", windowsHide: true, cwd: os.homedir() }).on("error", () => {}).unref();
-		console.log("[StudyOS Notes] Hivi was not running: started him");
 	}
 	async save() {
 		const { data, local } = splitSecrets(this.settings, (await this.loadData()) || {});
@@ -1954,9 +1877,7 @@ class Settings extends PluginSettingTab {
 
 		// AI per task, shared with Hivi (he reads and writes these same settings): both keys, a route per task, status.
 		new Setting(el).setName("AI").setHeading();
-		const fs = !this.app.isMobile && window.require ? window.require("fs") : null;
 		let st = {};
-		try { st = fs ? JSON.parse(fs.readFileSync(window.require("path").join(window.require("os").homedir(), ".studyos/ai-status.json"), "utf8")) : {}; } catch (e) { /* Hivi has not run yet */ }
 		const when = (t) => (t ? window.moment(t).calendar(null, { sameDay: "HH:mm", lastDay: "[yesterday] HH:mm", nextDay: "[tomorrow] HH:mm", sameElse: "D MMM HH:mm" }) : "");
 		const statusOf = (p) => {
 			const x = st[p] || {};
@@ -2022,7 +1943,6 @@ class Settings extends PluginSettingTab {
 		if (s.groqKey) {
 			new Setting(el).setName("Groq models").setHeading();
 			modelPicker("groqModel", "Text model", "Answers, actions, formatting. GPT-OSS 120B is a strong default.", "groq");
-			modelPicker("groqVisionModel", "Photo model", "Must accept images: Qwen 3.8 27B does. Groq reads up to 3 photos at once.", "groq");
 			fallbacks("groqFallbacks");
 		}
 		if (s.apiKey) {
@@ -2033,7 +1953,6 @@ class Settings extends PluginSettingTab {
 		}
 		if (s.apiKey || s.groqKey) {
 			effort("formatEffort", "Format effort", "How long the model thinks when formatting a note.");
-			effort("photoEffort", "Photo reading effort", "How long the model thinks when reading photos.");
 		}
 	}
 }
@@ -2415,379 +2334,17 @@ async function testReader(s, provider = s.provider) {
 	if (r.status !== 200) throw httpError(r);
 }
 
+
+// Store build only: Photos → notes files each photo into a StudyOS course and lecture, so it lives in the StudyOS vault build.
+// Here the commands that call it find nothing to do.
 class Photos {
-	constructor(plugin) { this.plugin = plugin; this.app = plugin.app; this.busy = false; }
-	get s() { return this.plugin.settings; }
-	get jobs() { return (this.cache = this.cache || []); }
-	/** This device, for the jobs it owns (kept on the device, not synced). */
-	get device() {
-		let id = this.app.loadLocalStorage && this.app.loadLocalStorage("studyos-notes-device");
-		if (!id) { id = `${this.app.isMobile ? "phone" : "pc"}-${Math.random().toString(36).slice(2, 8)}`; if (this.app.saveLocalStorage) this.app.saveLocalStorage("studyos-notes-device", id); }
-		return id;
-	}
-	async loadJobs() {
-		const a = this.app.vault.adapter;
-		const list = [];
-		if (await a.exists(JOB_DIR)) for (const p of (await a.list(JOB_DIR)).files.filter((x) => x.endsWith(".json"))) {
-			try { list.push(JSON.parse(await a.read(p))); } catch (e) { /* half-synced file: next time */ }
-		}
-		this.cache = list.sort((x, y) => x.created - y.created);
-		return this.cache;
-	}
-	async saveJob(job) {
-		const a = this.app.vault.adapter;
-		if (!(await a.exists(JOB_DIR))) await a.mkdir(JOB_DIR);
-		await a.write(`${JOB_DIR}/${job.id}.json`, JSON.stringify(job, null, 1));
-		if (!this.jobs.includes(job)) this.jobs.push(job);
-	}
-	core() {
-		const w = window.__studyos;
-		return w && w.mod && w.mod.core ? w.mod.core : null;
-	}
-	/** StudyOS's code, loaded the way its widgets load it (works before any widget has been opened). */
-	async loadCore() {
-		if (this.core()) return this.core();
-		const P = "00 System/scripts/studyos/studyos.js";
-		const f = this.app.vault.getAbstractFileByPath(P);
-		if (!f) return null;
-		const src = await this.app.vault.read(f);
-		const m = { exports: {} };
-		new Function("require", "module", "exports", src)(() => undefined, m, m.exports);
-		window.__studyos = { key: f.stat.mtime, mod: m.exports };
-		return m.exports.core;
-	}
-
-	pick(camera) {
-		return new Promise((resolve) => {
-			const input = document.createElement("input");
-			input.type = "file"; input.accept = "image/*"; input.multiple = true;
-			if (camera) input.setAttribute("capture", "environment");
-			input.style.display = "none";
-			let done = false;
-			const finish = (l) => { if (done) return; done = true; input.remove(); resolve(l); };
-			input.addEventListener("change", () => finish(Array.from(input.files || [])));
-			input.addEventListener("cancel", () => finish([]));
-			document.body.appendChild(input);
-			input.click();
-		});
-	}
-
-	/** Photos → saved now → queued. Nothing here needs the network. */
-	async capture(opts = {}) {
-		const files = opts.files || await this.pick(opts.camera === undefined ? this.app.isMobile : opts.camera);
-		if (!files.length) return;
-		const core = await this.loadCore();
-		await ensureFolder(this.app, SNAP_DIR);
-		const saved = [];
-		let taken = "";
-		for (const f of files) {
-			const raw = await f.arrayBuffer();
-			const when = (core && core.exifDate(raw)) || (f.lastModified ? window.moment(f.lastModified).format("YYYY-MM-DD HH:mm") : "");
-			taken = taken || when;
-			const out = core ? await core.compressPhoto(f, raw, 1568) : { buf: raw, ext: "jpg" };
-			const base = `${(when || window.moment().format("YYYY-MM-DD HH:mm")).replace(/[: ]/g, (c) => (c === ":" ? "" : " "))} snap`;
-			const name = freeName(this.app, SNAP_DIR, base, out.ext);
-			saved.push((await this.app.vault.createBinary(`${SNAP_DIR}/${name}.${out.ext}`, out.buf)).path);
-		}
-		let session = opts.session || null;
-		if (!session && core) { try { session = core.classContext(await core.today(this.app)) || await core.sessionAt(this.app, taken); } catch (e) { session = null; } }
-		const job = { id: `${Date.now()}`, device: this.device, photos: saved, taken, session: session ? { course: session.course, type: session.type, date: session.date, start: session.start, end: session.end, room: session.room, teacher: session.teacher } : null, status: "queued", tries: 0, created: Date.now() };
-		await this.saveJob(job);
-		new Notice(`${saved.length} photo${saved.length > 1 ? "s" : ""} saved. ${keyOf(this.s) ? "Reading them…" : "Add an API key in Settings > StudyOS Notes to read them."}`, 5000);
-		this.process();
-		return job;
-	}
-
-	/** Reads every queued job that is due. Network errors wait and retry; key or model errors stop and say so. */
-	async process() {
-		if (this.busy) return;
-		this.busy = true;
-		try {
-			await this.loadJobs();
-			if (!keyOf(this.s)) return;
-			// Only the device that took the photos reads them (no double reading); a job left for a day is anyone's.
-			// A confident reading that waited for its note to be free is placed now.
-			for (const job of this.jobs.filter((j) => j.status === "ready" && j.autoWait && !this.app.isMobile)) {
-				const r = await this.insert(job, autoChoices(job.result), true).catch((e) => ({ error: e.message }));
-				if (r && !r.waiting) continue;
-			}
-			for (const job of this.jobs.filter((j) => j.status === "queued" && (!j.next || j.next <= Date.now()) && (!j.device || j.device === this.device || Date.now() - j.created > 864e5))) {
-				try {
-					const core = await this.loadCore();
-					if (!core) throw Object.assign(new Error("StudyOS is not in this vault."), { final: true });
-					const images = [];
-					for (const p of job.photos) { const f = this.app.vault.getAbstractFileByPath(p); if (f) images.push(arrayBufferToBase64(await this.app.vault.readBinary(f))); }
-					if (!images.length) throw Object.assign(new Error("The photos are gone."), { final: true });
-					// The same pages sent again: nothing to read or change, say where they already are.
-					job.hashes = images.map(pageHash);
-					const pages = await readJson(this.app, PAGES, {});
-					if (job.hashes.every((h) => pages[h])) {
-						await writeJson(this.app, `${DONE}/${job.id}.json`, { duplicate: true, placed: [...new Set(job.hashes.flatMap((h) => pages[h].notes || []))].map((note) => ({ note, heading: "" })), source: job.source || "" });
-						await this.drop(job);
-						continue;
-					}
-					const context = await placeContext(this.app, core, job);
-					const res = await (this.s.provider === "claude" ? callClaude : callAi)(this.s, images, context);
-					if (!res || !Array.isArray(res.parts) || !res.parts.length) throw new Error("Nothing readable in the answer.");
-					job.result = res; job.status = "ready"; job.error = "";
-					// Sure of every place (and on the PC, where merges run): placed without asking; else the Review.
-					const sure = res.parts.every((p) => p.target === "none" || (Number(p.confidence) || 0) >= 0.8);
-					if (sure && !this.app.isMobile) {
-						const r = await this.insert(job, autoChoices(res), true).catch((e) => ({ error: e.message }));
-						if (r && r.placed) continue;
-						if (r && r.waiting) job.autoWait = true;
-					}
-					this.announce(job);
-				} catch (e) {
-					job.error = e.message || String(e);
-					// No connection is not a failed reading: the job waits for the network without using up its tries.
-					const offline = navigator.onLine === false || /network|fetch|net::|ENOTFOUND|EAI_AGAIN|ECONN|timed? ?out|offline/i.test(job.error);
-					if (!offline) job.tries = (job.tries || 0) + 1;
-					if (e.final || job.tries >= 6) job.status = "failed";
-					else job.next = Date.now() + (offline ? 5 : Math.min(30, 2 ** job.tries)) * 60 * 1000;
-				}
-				await this.saveJob(job);
-			}
-		} finally { this.busy = false; this.refresh(); }
-	}
-
-	announce(job) {
-		const frag = document.createDocumentFragment();
-		frag.createSpan({ text: `Photos read: ${job.result.summary || "ready to place"}. ` });
-		const b = frag.createEl("button", { text: "Review" });
-		b.addEventListener("click", () => this.review(job));
-		new Notice(frag, 15000);
-	}
-
-	refresh() {
-		const n = this.jobs.filter((j) => j.status === "ready" || j.status === "failed").length;
-		const q = this.jobs.filter((j) => j.status === "queued").length;
-		if (this.plugin.photoStatus) this.plugin.photoStatus.setText(n ? `Photos: ${n} to review` : q ? `Photos: ${q} waiting` : "");
-	}
-
-	/** The next job waiting for you, or a list when there are several. */
-	async reviewNext() {
-		await this.loadJobs();
-		const list = this.jobs.filter((j) => j.status === "ready" || j.status === "failed" || j.status === "queued");
-		if (!list.length) return new Notice("No photo waiting.");
-		this.review(list.find((j) => j.status === "ready") || list[0]);
-	}
-
-	review(job) { new ReviewModal(this, job).open(); }
-
-	async drop(job) {
-		this.cache = this.jobs.filter((j) => j !== job);
-		const p = `${JOB_DIR}/${job.id}.json`;
-		if (await this.app.vault.adapter.exists(p)) await this.app.vault.adapter.remove(p);
-		this.refresh();
-	}
-
-	/** Puts every part where it was decided, moves the photos into the course, renumbers, opens the first place. */
-	/**
-	 * Puts the parts into their lectures. Paper never rewrites typed text: for an existing lecture, only what the page
-	 * adds goes in (an AI merge against the whole note). `auto` (no review): waits while the note is open or was edited
-	 * in the last 2 minutes, so a merge never races the student or a sync. A copy of each note is kept for undo.
-	 * Returns { waiting } or { placed: [{ note, heading }], already }.
-	 */
-	async insert(job, choices, auto) {
-		const core = await this.loadCore();
-		if (auto) {
-			const busy = choices.filter((ch) => !ch.skip && ch.target === "existing").map((ch) => this.app.vault.getAbstractFileByPath(ch.path)).find((f) => f && (Date.now() - f.stat.mtime < 120000 || (this.app.workspace.getActiveFile() || {}).path === f.path));
-			if (busy) return { waiting: true, note: busy.basename };
-		}
-		const placed = [];
-		let already = 0;
-		const undo = await readJson(this.app, `${UNDO}/index.json`, []);
-		let first = null;
-		const usedPhotos = new Set();
-		for (const ch of choices) {
-			if (ch.skip) continue;
-			let file;
-			if (ch.target === "existing" && !this.app.vault.getAbstractFileByPath(ch.path)) ch.target = "new";
-			if (ch.target === "new") {
-				const course = core.findCourse(this.app, ch.course);
-				if (!course) throw new Error(`No course "${ch.course}" this term.`);
-				const used = new Set(core.courseLectures(this.app, course.file).map((f) => Number(((this.app.metadataCache.getFileCache(f) || {}).frontmatter || {}).number)));
-				let n = Number(ch.number) || 0;
-				if (!n || used.has(n)) n = Math.max(0, ...[...used].filter(Number.isFinite)) + 1;
-				const s = job.session && core.courseKey(job.session.course) === core.courseKey(ch.course) ? job.session : null;
-				file = await core.createLecture(this.app, course.file, n, ch.title || `Lecture ${n}`, s, core.activeTerm(this.app));
-			} else {
-				file = this.app.vault.getAbstractFileByPath(ch.path);
-				if (!file) throw new Error(`Lecture not found: ${ch.path}`);
-			}
-			// The photos go to <Course>/Photos (notebook pages and the board) once their course is known.
-			const course = courseOf(this.app, core, file);
-			const dir = course ? `${core.courseRoot(course)}/Photos`.replace(/^\/+/, "") : SNAP_DIR;
-			const names = [];
-			for (let i = 0; i < job.photos.length; i++) {
-				const f = this.app.vault.getAbstractFileByPath(job.photos[i]);
-				if (!f) continue;
-				if (!usedPhotos.has(f.path) && f.path.startsWith(SNAP_DIR) && dir !== SNAP_DIR) {
-					await ensureFolder(this.app, dir);
-					await this.app.fileManager.renameFile(f, `${dir}/${freeName(this.app, dir, f.basename, f.extension)}.${f.extension}`);
-					job.photos[i] = f.path; // renameFile moves the same TFile
-				}
-				usedPhotos.add(f.path);
-				names.push(f.name);
-			}
-			// Only what the page adds to a lecture that already has content.
-			let md = ch.markdown;
-			if (ch.target === "existing") {
-				try {
-					const m = await mergeNew(this.s, await this.app.vault.read(file), md);
-					if (m.already) { already++; continue; }
-					md = m.markdown;
-				} catch (e) { console.warn("[StudyOS Notes] merge skipped, inserting as read:", e.message); }
-			}
-			// Sketches: the drawing cropped from its page, in place of its marker.
-			for (const sk of [].concat((job.result && job.result.sketches) || [])) {
-				const marker = new RegExp(`\\[\\[SKETCH ${Number(sk.n)}\\]\\]`, "g");
-				if (!marker.test(md)) continue;
-				const photo = this.app.vault.getAbstractFileByPath(job.photos[Number(sk.photo) || 0]);
-				const name = photo && Array.isArray(sk.box) && sk.box.length === 4 ? await cropSketch(this.app, photo, sk.box, dir, sk.n).catch(() => null) : null;
-				md = md.replace(marker, name ? `![[${name}|420]]` : `> [!note] Sketch: ${sk.caption || "see the page photo"}`);
-			}
-			md = md.replace(/\[\[SKETCH \d+\]\]/g, "> [!note] Sketch: see the page photo");
-			const pageLink = names.length ? `\n\n*From the notebook: ${names.map((n, i) => `[[${n}|page${names.length > 1 ? ` ${i + 1}` : ""}]]`).join(", ")}*` : "";
-			const block = `${cleanMarkdown(md, ch.heading)}${pageLink}\n\n${sourceBlock(names)}`;
-			// A copy before the change, for "undo" (Hivi or the board) within the next 10 minutes.
-			const ts = Date.now();
-			const copy = `${UNDO}/${ts}-${file.basename}.md`;
-			await writeJson(this.app, `${UNDO}/.keep`, {});
-			await this.app.vault.adapter.write(copy, await this.app.vault.read(file));
-			undo.unshift({ at: ts, note: file.path, copy, job: job.id });
-			let at = 0;
-			await this.app.vault.process(file, (text) => {
-				const r = insertInSection(text, ch.target === "new" ? "" : ch.heading, block);
-				at = r.line;
-				return renumberLines(r.text.split("\n")).join("\n");
-			});
-			placed.push({ note: file.path, heading: String(ch.heading || "").replace(/^#+\s*/, "") });
-			if (!first) first = { file, at };
-		}
-		await writeJson(this.app, `${UNDO}/index.json`, undo.slice(0, 30));
-		// Each page is recorded once: sent again, it changes nothing.
-		const pages = await readJson(this.app, PAGES, {});
-		for (const h of job.hashes || []) pages[h] = { at: Date.now(), notes: placed.map((p) => p.note) };
-		await writeJson(this.app, PAGES, pages);
-		// What Hivi tells the student on Telegram (he edits his "Je regarde ta photo…" message with it).
-		await writeJson(this.app, `${DONE}/${job.id}.json`, { summary: (job.result && job.result.summary) || "", placed, already, source: job.source || "" });
-		await this.drop(job);
-		if (first && !auto) {
-			const leaf = this.app.workspace.getLeaf(false);
-			await leaf.openFile(first.file, { eState: { line: first.at } });
-		}
-		if (!auto) new Notice(placed.length ? "Inserted. Check the ==[?]== parts against the photos." : "Already in your notes: nothing new on these pages.", 6000);
-		return { placed, already };
-	}
+	constructor(plugin) { this.plugin = plugin; }
+	async loadCore() { return null; }
+	core() { return null; }
+	process() {}
+	capture() { new Notice("Photos → notes is part of the StudyOS vault."); }
+	reviewNext() { this.capture(); }
 }
-
-/** The AI's parts as insert() choices, unchanged (the automatic path, no Review). */
-function autoChoices(res) {
-	return (res.parts || []).map((part) => ({ course: part.course, target: part.target === "new" ? "new" : "existing", path: part.lecture_path, heading: part.after_heading, number: part.new_lecture_number, title: part.new_lecture_title, markdown: part.markdown, skip: part.target === "none" || !String(part.markdown || "").trim() }));
-}
-
-function courseOf(app, core, lecture) {
-	const fm = (app.metadataCache.getFileCache(lecture) || {}).frontmatter || {};
-	return core.linkTarget(app, fm.course, lecture.path);
-}
-
-class ReviewModal extends Modal {
-	constructor(photos, job) { super(photos.app); this.photos = photos; this.job = job; }
-	async onOpen() {
-		const { contentEl, job } = this;
-		this.modalEl.addClass("sn-review");
-		this.titleEl.setText("Photos → notes");
-		const strip = contentEl.createDiv({ cls: "sn-review-photos" });
-		for (const p of job.photos) {
-			const f = this.app.vault.getAbstractFileByPath(p);
-			if (f) strip.createEl("img", { attr: { src: this.app.vault.getResourcePath(f) } });
-		}
-		if (job.status !== "ready") {
-			contentEl.createDiv({ cls: "sn-review-state", text: job.status === "queued" ? `Waiting to be read${job.error ? ` (last try: ${job.error})` : ""}.` : `Could not be read: ${job.error}` });
-			const row = contentEl.createDiv({ cls: "sn-review-actions" });
-			row.createEl("button", { text: "Try again", cls: "mod-cta" }).addEventListener("click", async () => { job.status = "queued"; job.next = 0; job.tries = 0; job.device = this.photos.device; await this.photos.saveJob(job); this.close(); this.photos.process(); });
-			row.createEl("button", { text: "Delete" }).addEventListener("click", async () => { await this.photos.drop(job); this.close(); });
-			return;
-		}
-		const core = await this.photos.loadCore();
-		const res = job.result;
-		contentEl.createDiv({ cls: "sn-review-summary", text: `${res.kind ? `${res.kind[0].toUpperCase()}${res.kind.slice(1)} · ` : ""}${res.summary || ""}` });
-		const term = core.activeTerm(this.app);
-		const courses = core.termCourses(this.app, term).map((c) => c.file || c);
-		this.choices = [];
-		for (const part of res.parts) {
-			const ch = { course: part.course, target: part.target === "new" ? "new" : "existing", path: part.lecture_path, heading: part.after_heading, number: part.new_lecture_number, title: part.new_lecture_title, markdown: part.markdown, skip: part.target === "none" || !String(part.markdown || "").trim() };
-			if (part.target === "none") { contentEl.createDiv({ cls: "sn-review-state", text: `Not class notes: ${part.reason || "nothing to put in a lecture"}. Left out.` }); this.choices.push(ch); continue; }
-			if (ch.target === "existing" && !this.app.vault.getAbstractFileByPath(ch.path)) ch.target = "new";
-			this.choices.push(ch);
-			const box = contentEl.createDiv({ cls: "sn-review-part" });
-			const where = box.createDiv({ cls: "sn-review-where" });
-			const course = core.findCourse(this.app, ch.course);
-			const lectures = course ? core.courseLectures(this.app, course.file) : [];
-			const fm = (f) => (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {};
-			// Where: the lecture (or a new one), then the section in it.
-			const lec = where.createEl("select");
-			for (const l of lectures) lec.createEl("option", { value: l.path, text: `${core.courseName(this.app, course.file)} · ${fm(l).number} · ${fm(l).title || l.basename}` });
-			lec.createEl("option", { value: "__new", text: `New lecture: ${ch.title || "…"}` });
-			for (const c of courses) if (!course || c !== course.file) lec.createEl("option", { value: `__course:${core.courseName(this.app, c)}`, text: `New lecture in ${core.courseName(this.app, c)}` });
-			lec.value = ch.target === "new" ? "__new" : ch.path;
-			const sec = where.createEl("select");
-			const title = where.createEl("input", { type: "text", value: ch.title || "", attr: { placeholder: "Title of the new lecture" } });
-			const fillSections = async () => {
-				sec.empty();
-				const f = this.app.vault.getAbstractFileByPath(ch.path);
-				sec.toggle(ch.target === "existing");
-				title.toggle(ch.target === "new");
-				if (!f) return;
-				const heads = (await this.app.vault.cachedRead(f)).split("\n").filter((l) => /^#{2,5}\s/.test(l));
-				sec.createEl("option", { value: "", text: "At the end of the lecture" });
-				for (const h of heads) sec.createEl("option", { value: h, text: `Under ${h.replace(/^#+\s*/, "  ".repeat(h.indexOf(" ") - 2))}` });
-				const match = heads.find((h) => headingText(h) === headingText(ch.heading));
-				sec.value = match || "";
-				ch.heading = sec.value;
-			};
-			lec.addEventListener("change", () => {
-				if (lec.value === "__new") { ch.target = "new"; }
-				else if (lec.value.startsWith("__course:")) { ch.target = "new"; ch.course = lec.value.slice(9); }
-				else { ch.target = "existing"; ch.path = lec.value; ch.heading = ""; }
-				fillSections();
-			});
-			sec.addEventListener("change", () => { ch.heading = sec.value; });
-			title.addEventListener("input", () => { ch.title = title.value; });
-			await fillSections();
-			const why = box.createDiv({ cls: "sn-review-why" });
-			why.setText(`${Math.round((Number(part.confidence) || 0) * 100)}% sure · ${part.reason || ""}`);
-			if ((Number(part.confidence) || 0) < 0.6) why.addClass("is-unsure");
-			// What: a preview; Edit shows the text.
-			const prev = box.createDiv({ cls: "sn-review-preview markdown-rendered" });
-			const edit = box.createEl("textarea", { cls: "sn-review-edit" });
-			edit.value = cleanMarkdown(ch.markdown, ch.heading);
-			edit.hide();
-			const render = () => { prev.empty(); MarkdownRenderer.render(this.app, edit.value, prev, "", this.photos.plugin); };
-			render();
-			const tools = box.createDiv({ cls: "sn-review-tools" });
-			const tEdit = tools.createEl("button", { text: "Edit" });
-			tEdit.addEventListener("click", () => { const on = edit.isShown(); edit.toggle(!on); prev.toggle(on); tEdit.setText(on ? "Edit" : "Preview"); if (on) render(); });
-			edit.addEventListener("input", () => { ch.markdown = edit.value; });
-			const tSkip = tools.createEl("button", { text: "Leave out" });
-			tSkip.addEventListener("click", () => { ch.skip = !ch.skip; box.toggleClass("is-skipped", ch.skip); tSkip.setText(ch.skip ? "Put back" : "Leave out"); });
-		}
-		const row = contentEl.createDiv({ cls: "sn-review-actions" });
-		const go = row.createEl("button", { text: "Insert", cls: "mod-cta" });
-		go.addEventListener("click", async () => {
-			go.disabled = true;
-			try { await this.photos.insert(job, this.choices); this.close(); }
-			catch (e) { go.disabled = false; new Notice(e.message || String(e), 8000); }
-		});
-		row.createEl("button", { text: "Read again" }).addEventListener("click", async () => { job.status = "queued"; job.next = 0; job.tries = 0; job.result = null; job.device = this.photos.device; await this.photos.saveJob(job); this.close(); this.photos.process(); });
-		row.createEl("button", { text: "Later" }).addEventListener("click", () => this.close());
-		row.createEl("button", { text: "Delete", cls: "mod-warning" }).addEventListener("click", async () => { await this.photos.drop(job); this.close(); });
-	}
-	onClose() { this.contentEl.empty(); }
-}
-
 
 // ---------- phone ↔ PC (Syncthing): no lost notes, no duplicate lectures ----------
 // 1. A note edited on both devices before they synced: Syncthing keeps one version and saves the other as

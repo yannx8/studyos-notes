@@ -375,6 +375,7 @@ async function testReader(s, provider = s.provider) {
 	if (r.status !== 200) throw httpError(r);
 }
 
+// @vault-start
 class Photos {
 	constructor(plugin) { this.plugin = plugin; this.app = plugin.app; this.busy = false; }
 	get s() { return this.plugin.settings; }
@@ -747,4 +748,4 @@ class ReviewModal extends Modal {
 	}
 	onClose() { this.contentEl.empty(); }
 }
-
+// @vault-end

@@ -1,10 +1,11 @@
 {
   "name": "studyos-notes",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "private": true,
   "description": "StudyOS Notes, an Obsidian plugin for fast class notes.",
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
-    "build": "node build.js"
+    "build": "node build.js",
+    "build:vault": "node build.js --vault"
   }
 }

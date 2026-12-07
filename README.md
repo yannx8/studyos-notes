@@ -68,4 +68,4 @@ Source available under the [PolyForm Noncommercial License 1.0.0](LICENSE): free
 
 ## Build
 
-`npm run build` writes `main.js` from `notes.src.js`, `photos.src.js`, `sync.src.js`, `search.src.js` and `symbols.js` (no dependencies).
+`npm run build` writes the store `main.js` from `notes.src.js`, `photos.src.js`, `photos.store.js`, `sync.src.js`, `search.src.js` and `symbols.js` (no dependencies). `npm run build:vault` writes the full StudyOS vault build (Photos → notes, Hivi bridge, timetable import) to `dist-vault/main.js`.

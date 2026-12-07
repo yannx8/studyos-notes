@@ -188,9 +188,9 @@ const BLOCKS = [
 	["Code", "", "code", "program snippet programme", (ed, p) => put(ed, p, "```\n", "\n```")],
 	["Drawing", "Excalidraw, opens beside", "pen-tool", "draw sketch excalidraw diagram figure dessin schéma", (ed, p, pl) => pl.drawing(ed, p)],
 	["Mind map", "Canvas, opens beside", "layout-dashboard", "canvas map carte mentale", (ed, p, pl) => pl.canvas(ed, p)],
-	["Class now", "a dated class marker (make-up class, no timetable)", "calendar-plus", "class date session today now marker cours séance maintenant", (ed, p, pl) => pl.classNow()],
-	["Attach", "a photo or a file from this device, at the cursor", "paperclip", "attach photo file image picture upload gallery joindre fichier", (ed, p, pl) => pl.attach()],
-	["Board photo", "read, placed in the right lecture", "camera", "photo picture snap image tableau-photo", (ed, p, pl) => pl.photos.capture()],
+	["Class now", "a dated class marker (make-up class, no timetable)", "calendar-plus", "class date session today now marker cours séance maintenant", (ed, p, pl) => pl.classNow()], // @vault-line
+	["Attach", "a photo or a file from this device, at the cursor", "paperclip", "attach photo file image picture upload gallery joindre fichier", (ed, p, pl) => pl.attach()], // @vault-line
+	["Board photo", "read, placed in the right lecture", "camera", "photo picture snap image tableau-photo", (ed, p, pl) => pl.photos.capture()], // @vault-line
 	["Divider", "", "minus", "line separator hr séparateur trait", (ed, p) => put(ed, p, "---\n")],
 ];
 
@@ -1546,6 +1546,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		setTimeout(() => this.app.vault.offref(ref), 20000);
 	}
 
+	// @vault-start
 	/**
 	 * Timetables sent to Hivi: he leaves .studyos/import-jobs/<id>.json; StudyOS imports the PDF here (the week, its
 	 * sessions, new courses; the PDF moves to Timetable/PDF) without asking, and the outcome goes to
@@ -1585,6 +1586,7 @@ module.exports = class StudyOSNotes extends Plugin {
 			}
 		} finally { this.importing = false; }
 	}
+	// @vault-end
 
 	/** This device's keys file (never synced), and the one-time copy of keys still in data.json. */
 	async readSecrets(data) {
@@ -1663,6 +1665,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		this.addSettingTab(new Settings(this));
 		// Photos → notes: camera / import, an offline queue read when online, a review before inserting.
 		this.photos = new Photos(this);
+		// @vault-start
 		this.addRibbonIcon("camera", "Photos → notes", () => this.photos.capture());
 		this.photoStatus = this.addStatusBarItem();
 		this.photoStatus.addClass("mod-clickable");
@@ -1671,6 +1674,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		this.addCommand({ id: "photo-import", name: "Photos → notes: import photos (gallery, a friend's notes)", callback: () => this.photos.capture({ camera: false }) });
 		this.addCommand({ id: "photo-review", name: "Photos → notes: review what was read", callback: () => this.photos.reviewNext() });
 		this.addCommand({ id: "attach", name: "Attach a photo or file to this note", icon: "paperclip", callback: () => this.attach() });
+		// @vault-end
 		this.addCommand({ id: "quick-search", name: "Quick search: courses, lectures, TD, TP, exams, assignments", icon: "search", hotkeys: [{ modifiers: ["Mod", "Shift"], key: "K" }], callback: () => new QuickSearch(this.app).open() });
 		// Phone ↔ PC: conflict copies merged as Syncthing drops them, duplicate lectures merged, numbers kept unique.
 		this.sync = new SyncGuard(this);
@@ -1692,20 +1696,25 @@ module.exports = class StudyOSNotes extends Plugin {
 		});
 		this.registerDomEvent(window, "online", () => this.photos.process());
 		this.registerInterval(window.setInterval(() => this.photos.process(), 5 * 60 * 1000));
+		// @vault-start
 		if (!this.app.isMobile) {
 			this.app.workspace.onLayoutReady(() => this.importJobs().catch((e) => console.warn("[StudyOS] timetable job", e)));
 			this.registerInterval(window.setInterval(() => this.importJobs().catch((e) => console.warn("[StudyOS] timetable job", e)), 10000));
 		}
+		// @vault-end
 		// Files dropped or pasted from the computer: Obsidian writes its copy, then the original goes to the Recycle Bin.
 		if (!this.app.isMobile) {
 			this.registerDomEvent(document, "drop", (e) => this.moveOriginals(e.dataTransfer), true);
 			this.registerDomEvent(document, "paste", (e) => this.moveOriginals(e.clipboardData), true);
 		}
+		// @vault-start
 		if (!this.app.isMobile) {
 			this.app.workspace.onLayoutReady(() => this.heartbeat());
 			this.registerInterval(window.setInterval(() => this.heartbeat(), 5 * 60 * 1000));
 		}
+		// @vault-end
 	}
+	// @vault-start
 	/** Obsidian open on the PC: tell Hivi's cloud relay (so it can say "PC on, bot stopped") and wake the bot if it stopped. */
 	async heartbeat() {
 		// Only the StudyOS vault ships Hivi: in any other vault nothing below runs, and ~/.studyos/config.json is never opened.
@@ -1725,6 +1734,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		req("child_process").spawn("node", [script], { detached: true, stdio: "ignore", windowsHide: true, cwd: os.homedir() }).on("error", () => {}).unref();
 		console.log("[StudyOS Notes] Hivi was not running: started him");
 	}
+	// @vault-end
 	async save() {
 		const { data, local } = splitSecrets(this.settings, (await this.loadData()) || {});
 		await this.app.vault.adapter.write(`${this.manifest.dir}/${SECRETS_FILE}`, JSON.stringify(local, null, 2));
@@ -1891,9 +1901,11 @@ class Settings extends PluginSettingTab {
 
 		// AI per task, shared with Hivi (he reads and writes these same settings): both keys, a route per task, status.
 		new Setting(el).setName("AI").setHeading();
-		const fs = !this.app.isMobile && window.require ? window.require("fs") : null;
 		let st = {};
+		// @vault-start
+		const fs = !this.app.isMobile && window.require ? window.require("fs") : null;
 		try { st = fs ? JSON.parse(fs.readFileSync(window.require("path").join(window.require("os").homedir(), ".studyos/ai-status.json"), "utf8")) : {}; } catch (e) { /* Hivi has not run yet */ }
+		// @vault-end
 		const when = (t) => (t ? window.moment(t).calendar(null, { sameDay: "HH:mm", lastDay: "[yesterday] HH:mm", nextDay: "[tomorrow] HH:mm", sameElse: "D MMM HH:mm" }) : "");
 		const statusOf = (p) => {
 			const x = st[p] || {};
@@ -1959,7 +1971,7 @@ class Settings extends PluginSettingTab {
 		if (s.groqKey) {
 			new Setting(el).setName("Groq models").setHeading();
 			modelPicker("groqModel", "Text model", "Answers, actions, formatting. GPT-OSS 120B is a strong default.", "groq");
-			modelPicker("groqVisionModel", "Photo model", "Must accept images: Qwen 3.8 27B does. Groq reads up to 3 photos at once.", "groq");
+			modelPicker("groqVisionModel", "Photo model", "Must accept images: Qwen 3.8 27B does. Groq reads up to 3 photos at once.", "groq"); // @vault-line
 			fallbacks("groqFallbacks");
 		}
 		if (s.apiKey) {
@@ -1970,7 +1982,7 @@ class Settings extends PluginSettingTab {
 		}
 		if (s.apiKey || s.groqKey) {
 			effort("formatEffort", "Format effort", "How long the model thinks when formatting a note.");
-			effort("photoEffort", "Photo reading effort", "How long the model thinks when reading photos.");
+			effort("photoEffort", "Photo reading effort", "How long the model thinks when reading photos."); // @vault-line
 		}
 	}
 }
