@@ -1,5 +1,6 @@
-// [character, "name aliases…"]: \name in a note suggests the character. Names in English (with common alternatives).
-module.exports = [
+// [character, "name aliases…"]: \name in a note suggests the character. English names (with common alternatives),
+// then the French ones from SYMBOL_FR below. An accent or a capital does not matter when searching.
+const SYMBOL_GROUPS = [
 	["Greek", [
 		["α", "alpha"], ["β", "beta"], ["γ", "gamma"], ["δ", "delta"], ["ε", "epsilon empty-word"], ["ϵ", "varepsilon epsilon2"], ["ζ", "zeta"], ["η", "eta"],
 		["θ", "theta"], ["ϑ", "vartheta"], ["ι", "iota"], ["κ", "kappa"], ["λ", "lambda"], ["μ", "mu micro"], ["ν", "nu"], ["ξ", "xi"], ["ο", "omicron"],
@@ -58,3 +59,30 @@ module.exports = [
 		["€", "euro"], ["£", "pound"], ["$", "dollar"], ["¥", "yen"], ["₣", "franc fcfa"], ["℃", "celsius"], ["℉", "fahrenheit"], ["µ", "micro mu-unit"], ["Ω", "ohm"], ["Å", "angstrom"], ["ℏ", "hbar planck"],
 	]],
 ];
+
+// How a French-speaking student calls a symbol; hyphens join the words of one name ("pour-tout"), any part of it matches.
+const SYMBOL_FR = {
+	"α": "alpha", "Σ": "somme sommation", "Π": "produit", "Δ": "delta variation", "σ": "ecart-type", "μ": "moyenne", "λ": "longueur", "θ": "angle", "ε": "mot-vide",
+	"→": "fleche droite vers", "←": "fleche gauche", "↑": "fleche haut", "↓": "fleche bas", "↔": "double-sens", "⇒": "implique alors donc", "⇐": "implique-par", "⇔": "equivaut equivalent ssi si-et-seulement-si",
+	"⟶": "fleche-longue", "⟹": "implique-longue", "↦": "associe envoie", "↗": "augmente croissant", "↘": "diminue decroissant", "↺": "boucle cycle",
+	"∀": "pour-tout quel-que-soit quelquesoit", "∃": "il-existe existe", "∃!": "existe-un-unique", "∄": "nexiste-pas", "¬": "non negation", "∧": "et conjonction", "∨": "ou disjonction",
+	"⊕": "ou-exclusif", "⊤": "vrai tautologie", "⊥": "faux absurde perpendiculaire orthogonal", "⊢": "demontre deduit prouve", "⊨": "satisfait modele", "∴": "donc", "∵": "car puisque",
+	"≡": "equivalent congru identique", "⊼": "non-et", "⊽": "non-ou", "∎": "cqfd fin-de-preuve", "□": "carre necessairement", "◇": "possiblement",
+	"∈": "appartient element dans", "∉": "nappartient-pas", "∋": "contient", "⊂": "inclus inclusion sous-ensemble", "⊆": "inclus-ou-egal", "⊃": "surensemble", "⊇": "contient-ou-egal",
+	"⊄": "non-inclus", "⊊": "inclus-strict", "∪": "union reunion", "∩": "intersection", "∖": "prive-de difference", "∅": "vide ensemble-vide",
+	"ℕ": "entiers-naturels naturels", "ℤ": "entiers-relatifs relatifs", "ℚ": "rationnels", "ℝ": "reels", "ℂ": "complexes", "℘": "parties ensemble-des-parties", "×": "produit-cartesien fois", "∁": "complementaire", "ℵ": "cardinal",
+	"≤": "inferieur-ou-egal inferieur plus-petit", "≥": "superieur-ou-egal superieur plus-grand", "≠": "different", "≈": "environ approximativement", "≅": "isomorphe", "∼": "similaire",
+	"∝": "proportionnel", "≪": "negligeable tres-inferieur", "≫": "tres-superieur", "≔": "pose defini-par affectation", "≜": "par-definition", "∣": "divise tel-que", "∤": "ne-divise-pas", "∥": "parallele",
+	"±": "plus-ou-moins", "÷": "divise division", "·": "point produit-scalaire", "∘": "rond composition composee", "∗": "etoile", "√": "racine racine-carree", "∛": "racine-cubique",
+	"∑": "somme sommation", "∏": "produit", "∫": "integrale", "∬": "integrale-double", "∮": "circulation", "∂": "derivee-partielle derivee", "∇": "gradient", "∞": "infini",
+	"⌊": "partie-entiere", "⌈": "plafond", "‖": "norme", "⊗": "produit-tensoriel", "∠": "angle", "°": "degre", "!": "factorielle", "′": "prime derivee",
+	"²": "carre au-carre", "³": "cube au-cube", "⁻": "inverse moins", "ᵀ": "transposee", "ⁿ": "puissance-n exposant",
+	"½": "demi moitie", "⅓": "tiers", "¼": "quart", "¾": "trois-quarts",
+	"✓": "coche valide juste", "✗": "croix faux", "…": "points-de-suspension", "—": "tiret-long", "⚠": "attention", "★": "etoile important", "§": "paragraphe", "●": "rond-plein", "○": "rond cercle",
+	"€": "euros", "₣": "franc cfa xaf fcfa", "℃": "degres-celsius", "µ": "micro",
+	"ℒ": "langage", "ℓ": "longueur", "⌀": "diametre", "⟦": "double-crochet-gauche", "⟧": "double-crochet-droit",
+};
+
+module.exports = SYMBOL_GROUPS.concat([["Other", [
+	["ℒ", "L language lagrangian laplace"], ["ℓ", "ell length"], ["⌀", "diameter"], ["⟦", "llbracket"], ["⟧", "rrbracket"],
+]]]).map(([group, list]) => [group, list.map(([c, names]) => [c, SYMBOL_FR[c] ? `${names} ${SYMBOL_FR[c]}` : names])]);
