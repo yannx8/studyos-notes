@@ -1,6 +1,6 @@
 # StudyOS Notes
 
-**Take lecture notes as fast as the teacher talks.** Type `/` for a definition, theorem or exercise block. Type `\sigma` for σ. Hit `##` and the headings number themselves. Snap the board and get clean notes filed in the right lecture.
+**Take lecture notes as fast as the teacher talks.** Type `/` for a definition, theorem or exercise block. Type `\sigma` for σ. Hit `##` and the headings number themselves. Tables grow as you write.
 
 ![StudyOS Notes: numbered headings, the / menu, symbols by name, arrows as you type](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/demo.gif)
 
@@ -14,7 +14,7 @@ Made by a student, for students (maths, engineering, computer science, any cours
 
 ## What works where
 
-**In every note:** the `/` blocks menu, symbols by name, arrows and signs as you type (`->`, `x^2`, `q_0`), tables you can grow, the formatting bar, lettered lists, Attach.
+**In every note:** the `/` blocks menu, symbols by name, arrows and signs as you type (`->`, `x^2`, `q_0`), tables you can grow, the formatting bar, lettered lists.
 
 **In class notes** (a note with `type: lecture` or `type: class-note`): numbered headings that stay in order, line-start shortcuts, word completion and typo fixes learned from your own notes, Format note (AI), Pages per class day.
 
@@ -23,7 +23,7 @@ Made by a student, for students (maths, engineering, computer science, any cours
 ## What you get
 
 ### Write faster
-- **`/` menu of study blocks.** Part, Section, Definition, Example, Important, Exam tip, Exercise (numbered), Solution (folded), Theorem, Method, Summary, Self-test, Table, Formula, lists, Code, Drawing (Excalidraw), Mind map (canvas), Board photo, Divider. A few letters filter it: `/def`, `/ex`, `/tab`.
+- **`/` menu of study blocks.** Part, Section, Definition, Example, Important, Exam tip, Exercise (numbered), Solution (folded), Theorem, Method, Summary, Self-test, Table, Formula, lists, Code, Drawing (Excalidraw), Mind map (canvas), Divider. A few letters filter it: `/def`, `/ex`, `/tab`.
 - **About 260 symbols by name.** `\sigma` σ, `\in` ∈, `\to` →. Greek, arrows, logic, sets, relations, operators, fractions, units. `\` alone lists the symbols already in your note, then your recent ones.
 - **Signs as you type.** `->` becomes →, `=>` ⇒, `<=` ≤, `>=` ≥, `!=` ≠, `x^2` x², `q_0` q₀, `x^{n+1}` xⁿ⁺¹. Ctrl+Z gives back what you typed.
 - **Tables you can grow.** `/table` picks the size on a grid. Hover a table for a bar to add or delete rows and columns.
@@ -39,20 +39,20 @@ Made by a student, for students (maths, engineering, computer science, any cours
 
 ## Commands
 
-Highlight selection, insert a table, add or delete a row or column, renumber headings, insert a block, Photos → notes, attach a photo or file, quick search. Defaults: Ctrl+Shift+K quick search, Ctrl+Alt+T insert a table. Set your own in Settings > Hotkeys.
+Highlight selection, insert a table, add or delete a row or column, renumber headings, insert a block, quick search. Defaults: Ctrl+Shift+K quick search, Ctrl+Alt+T insert a table. Set your own in Settings > Hotkeys.
 
 ## Screenshots
 
 | | |
 | --- | --- |
-| ![Numbered heading](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/1-numbered-heading.png) | ![The / menu](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/2-slash-menu.png) |
+| ![Numbered heading](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-1-numbered-heading.png) | ![The / menu](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-2-slash-menu.png) |
 | `##` + Space: a numbered part | `/def`: the blocks menu |
-| ![Symbols by name](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/3-symbols.png) | ![A finished note](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/4-finished-note.png) |
-| `\Sig`: Σ and its neighbours | A finished note |
+| ![Symbols by name](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-3-symbols.png) | ![A finished note](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-4-finished-note.png) |
+| `\Sigma`: Σ and its neighbours | A finished note |
 
 ## Privacy and network use
 
-Typing features, symbols, tables and writing help run on your device and send nothing anywhere. Only **Photos → notes** and **Format note** use the network, and only if you add your own API key in the plugin settings: the photos or note text you choose go to Google Gemini or Groq (or Anthropic if you use that key), under your own account. Keys are stored in the plugin settings (an option keeps them on each device only, not in the synced settings file). I run no server and need no account.
+Typing features, symbols, tables and writing help run on your device and send nothing anywhere. Only **Format note** uses the network (and **Photos → notes** in the StudyOS vault edition), and only if you add your own API key in the plugin settings: the note text (or photos) you choose goes to Google Gemini or Groq (or Anthropic if you use that key), under your own account. Keys are stored in the plugin settings (an option keeps them on each device only, not in the synced settings file). I run no server and need no account.
 
 ## StudyOS
 
