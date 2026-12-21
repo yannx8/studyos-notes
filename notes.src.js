@@ -182,6 +182,14 @@ const BLOCKS = [
 	["Add row", "below the cursor (or hover the table)", "arrow-down-to-line", "table row line ligne", (ed) => tableCommand(ed, "rowBelow")],
 	["Add column", "right of the cursor (or hover the table)", "arrow-right-to-line", "table column col colonne", (ed) => tableCommand(ed, "colRight")],
 	["Formula", "LaTeX block", "square-function", "math equation latex formule équation", (ed, p) => put(ed, p, "$$\n", "\n$$")],
+	["Fraction", "a over b, in the line", "divide", "frac over division ratio fraction quotient", (ed, p) => put(ed, p, "$\\frac{", "}{}$")],
+	["Matrix 2×2", "cells separated by &, rows by \\\\", "brackets", "matrix matrice determinant déterminant 2x2", (ed, p) => put(ed, p, "$$\n\\begin{pmatrix}\n", " &  \\\\\n &  \n\\end{pmatrix}\n$$")],
+	["Matrix 3×3", "", "brackets", "matrix matrice determinant déterminant 3x3", (ed, p) => put(ed, p, "$$\n\\begin{pmatrix}\n", " &  &  \\\\\n &  &  \\\\\n &  &  \n\\end{pmatrix}\n$$")],
+	["System of equations", "braces, one line each", "braces", "system cases piecewise système équations accolade fonction par morceaux", (ed, p) => put(ed, p, "$$\n\\begin{cases}\n", " \\\\\n \n\\end{cases}\n$$")],
+	["Sum", "Σ from i = 1 to n", "sigma", "sum sigma series somme série", (ed, p) => put(ed, p, "$\\sum_{i=1}^{n} ", "$")],
+	["Integral", "∫ from a to b", "square-function", "integral primitive intégrale primitive", (ed, p) => put(ed, p, "$\\int_{a}^{b} ", " \\, dx$")],
+	["Limit", "lim as x → a", "arrow-right-to-line", "limit limite tends tend vers", (ed, p) => put(ed, p, "$\\lim_{x \\to a} ", "$")],
+	["Truth table", "p, q and what follows from them", "table", "logic truth table boolean logique vérité table de vérité", (ed, p) => put(ed, p, "| p | q | p ∧ q | p ∨ q | p ⇒ q |\n| - | - | - | - | - |\n| 0 | 0 | ", "|  |  |\n| 0 | 1 |  |  |  |\n| 1 | 0 |  |  |  |\n| 1 | 1 |  |  |  |")],
 	["Bullet list", "", "list", "bullets list liste puces", (ed, p) => put(ed, p, "- ")],
 	["Numbered list", "", "list-ordered", "ordered numbers list liste numérotée", (ed, p) => put(ed, p, "1. ")],
 	["Lettered list", "a) b) c)", "list-tree", "letters alphabet list liste lettres", (ed, p) => put(ed, p, "a) ")],
@@ -197,15 +205,14 @@ const BLOCKS = [
 // Accents don't matter in a search: /theoreme finds théorème.
 const fold = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-function score(words, q) {
+function score(words, q, found) {
 	if (!q) return 1;
 	q = fold(q);
 	let best = 0;
 	for (const w of words) {
 		const lw = fold(w);
-		if (lw === q) best = Math.max(best, 4);
-		else if (lw.startsWith(q)) best = Math.max(best, 3);
-		else if (lw.includes(q)) best = Math.max(best, 1);
+		const s = lw === q ? 4 : lw.startsWith(q) ? 3 : lw.includes(q) ? 1 : 0;
+		if (s > best) { best = s; if (found) found.word = w; }
 	}
 	return best;
 }
@@ -226,12 +233,24 @@ class SlashSuggest extends EditorSuggest {
 	constructor(plugin) { super(plugin.app); this.plugin = plugin; this.limit = 30; }
 	onTrigger(cursor, editor) {
 		const left = editor.getLine(cursor.line).slice(0, cursor.ch);
-		const m = /(?:^|[\s>])\/([\w-]{0,20})$/.exec(left);
+		const m = /(?:^|[\s>])\/([\p{L}\p{N}_-]{0,20})$/u.exec(left);
 		if (!m || inCode(editor.cm.state, editor.posToOffset(cursor))) return null;
 		return { start: { line: cursor.line, ch: cursor.ch - m[1].length - 1 }, end: cursor, query: m[1] };
 	}
-	getSuggestions(ctx) { return rankBlocks(ctx.query, this.plugin.usage("blocks")); }
+	/** The blocks, then (from two letters) the symbols of that name: /union → ∪, /pour-tout → ∀, no backslash needed (AltGr+8 on a French keyboard). */
+	getSuggestions(ctx) {
+		const blocks = rankBlocks(ctx.query, this.plugin.usage("blocks"));
+		if (ctx.query.length < 2) return blocks;
+		const usage = this.plugin.usage();
+		const syms = [];
+		for (const x of this.plugin.symbolList()) {
+			const found = {}, s = score(x.words, ctx.query, found);
+			if (s >= 3 || (s && ctx.query.length >= 3 && !blocks.length)) syms.push({ symbol: true, ...x, hit: found.word, s: s + (usage[x.c] ? 0.5 : 0) });
+		}
+		return blocks.concat(syms.sort((a, b) => b.s - a.s).slice(0, blocks.length ? 3 : 6));
+	}
 	renderSuggestion(b, el) {
+		if (b.symbol) return renderSymbol(b, el);
 		el.addClass("sn-item");
 		setIcon(el.createSpan({ cls: "sn-icon" }), b[2]);
 		el.createSpan({ cls: "sn-label", text: b[0] });
@@ -240,6 +259,11 @@ class SlashSuggest extends EditorSuggest {
 	}
 	selectSuggestion(b) {
 		const { editor, start, end } = this.context;
+		if (b.symbol) {
+			editor.replaceRange(b.c, start, end);
+			editor.setCursor({ line: start.line, ch: start.ch + b.c.length });
+			return this.plugin.remember(b.c);
+		}
 		editor.replaceRange("", start, end);
 		this.plugin.remember(b[0], "blocks");
 		Promise.resolve(b[4](editor, start, this.plugin)).catch((e) => new Notice(e.message || String(e)));
@@ -251,17 +275,25 @@ class SlashSuggest extends EditorSuggest {
 // Likely in class before any history: arrows, relations, sets, logic, the Greek of math and CS.
 const LIKELY = "→⇒≤≥≠≈∈∉⊆∪∩∅∀∃¬∧∨εΣδλαβπθμσΔ∞±×÷√∑²³₀₁✓";
 
+/** One symbol in a menu: the character, its name, and the word that matched when it is not the name itself. */
+function renderSymbol(x, el) {
+	el.addClass("sn-item");
+	el.createSpan({ cls: "sn-char", text: /^\p{M}/u.test(x.c) ? "◌" + x.c : x.c }); // combining marks (bar) need a base to be visible
+	el.createSpan({ cls: "sn-label", text: `\\${x.words[0]}` });
+	const tag = x.used ? "recent" : x.here ? "in this note" : x.hit && x.hit !== x.words[0] ? x.hit.replace(/-/g, " ") : x.words.slice(1, 3).join(", ");
+	if (tag) el.createSpan({ cls: "sn-hint", text: tag });
+}
+
 class SymbolSuggest extends EditorSuggest {
 	constructor(plugin) {
 		super(plugin.app);
 		this.plugin = plugin;
 		this.limit = 14;
-		this.all = [];
-		for (const [, list] of plugin.symbols) for (const [c, names] of list) if (!this.all.some((x) => x.c === c)) this.all.push({ c, words: names.split(" ") });
+		this.all = plugin.symbolList();
 	}
 	onTrigger(cursor, editor) {
 		const left = editor.getLine(cursor.line).slice(0, cursor.ch);
-		const m = /\\([A-Za-z0-9^_+\-/=()]{0,20})$/.exec(left);
+		const m = /\\([\p{L}\p{N}^_+\-/=()]{0,24})$/u.exec(left);
 		if (!m || inCode(editor.cm.state, editor.posToOffset(cursor))) return null;
 		return { start: { line: cursor.line, ch: cursor.ch - m[1].length - 1 }, end: cursor, query: m[1] };
 	}
@@ -274,8 +306,11 @@ class SymbolSuggest extends EditorSuggest {
 		const out = [];
 		for (const x of this.all) {
 			let s = 0;
+			let hit;
 			if (q) {
-				s = score(x.words, q) * 10;
+				const found = {};
+				s = score(x.words, q, found) * 10;
+				hit = found.word;
 				if (x.words[0] === q) s = 60; // exact case: \Sigma → Σ before σ
 				if (!s) continue;
 			}
@@ -284,17 +319,11 @@ class SymbolSuggest extends EditorSuggest {
 			const used = u ? Math.log2(1 + u.n) * 2 + (now - u.t < 3 * 864e5 ? 3 : 0) : 0;
 			const k = LIKELY.indexOf(x.c), likely = k < 0 ? 0 : 1 + (LIKELY.length - k) / LIKELY.length; // earlier in the list = more likely
 			if (!q && !here && !used && !likely) continue;
-			out.push({ ...x, s: s + here + used + likely, here, used });
+			out.push({ ...x, s: s + here + used + likely, here, used, hit });
 		}
 		return out.sort((a, b) => b.s - a.s);
 	}
-	renderSuggestion(x, el) {
-		el.addClass("sn-item");
-		el.createSpan({ cls: "sn-char", text: /^\p{M}/u.test(x.c) ? "◌" + x.c : x.c }); // combining marks (bar) need a base to be visible
-		el.createSpan({ cls: "sn-label", text: `\\${x.words[0]}` });
-		const tag = x.used ? "recent" : x.here ? "in this note" : x.words.slice(1, 3).join(", ");
-		if (tag) el.createSpan({ cls: "sn-hint", text: tag });
-	}
+	renderSuggestion(x, el) { renderSymbol(x, el); }
 	selectSuggestion(x) {
 		const { editor, start, end } = this.context;
 		editor.replaceRange(x.c, start, end);
@@ -937,6 +966,8 @@ function lastWords(text) {
 	return /[^ \t]/.test(text.slice(end)) ? ["", ""] : [a, b];
 }
 
+/** Weight of the whole vault's words next to the course's (1) and the open note's (2). */
+const VAULT_VOICE = 0.4;
 /**
  * How sure a guess must be, per sensitivity: `share` of the likely words with that start, `next` of the words seen
  * after the last ones (seen at least `seen` times); `lex`: weight of the word lists against the notes' own counts,
@@ -1122,9 +1153,14 @@ function completion(plugin) {
 				const cut = sel.head - (/[\p{L}\p{N}'’_.-]*$/u.exec(left) || [""])[0].length;
 				this.doc = { path: file.path, at: Date.now(), model: new Phrases().add(plainText(`${state.doc.sliceString(0, cut)} . ${state.doc.sliceString(sel.head)}`)) };
 			}
-			const course = s.courseWords && plugin.coursePhrases(file);
+			const course = s.courseWords && plugin.coursePhrases(file), vault = s.courseWords && plugin.vaultPhrases();
 			const refused = plugin.usage("refused"), lex = plugin.lexicon();
-			const p = predict(course ? [[this.doc.model, 2], [course, 1]] : [[this.doc.model, 1]], left, {
+			// The open note, then its course, then the rest of the vault as a weak voice: the first lecture of a new course
+			// already knows the words of the others, and fewer wrong guesses (tools/bench/completion.js).
+			const models = [[this.doc.model, course ? 2 : 1]];
+			if (course) models.push([course, 1]);
+			if (vault && vault !== course) models.push([vault, VAULT_VOICE]);
+			const p = predict(models, left, {
 				level: s.sensitivity, phrases: s.phrases, refused: (w) => ((refused[w] && refused[w].n) || 0) >= 2,
 				lex, fr: lex ? lex.frShare(state.doc.sliceString(Math.max(0, sel.head - 400), sel.head)) : 0.5,
 			});
@@ -1799,6 +1835,14 @@ module.exports = class StudyOSNotes extends Plugin {
 	vaultPhrases() {
 		return this.phrases("", 600000);
 	}
+	/** Every symbol once, with its names (English, then French): [{c, words}]. */
+	symbolList() {
+		if (!this._symbolList) {
+			this._symbolList = [];
+			for (const [, list] of this.symbols) for (const [c, names] of list) if (!this._symbolList.some((x) => x.c === c)) this._symbolList.push({ c, words: names.split(" ") });
+		}
+		return this._symbolList;
+	}
 	/** The English and French word lists built into this file; null until parsed (once, just after the first call). */
 	lexicon() {
 		if (this._lex === undefined) {
@@ -1844,7 +1888,15 @@ module.exports = class StudyOSNotes extends Plugin {
 		const file = this.app.workspace.getActiveFile();
 		const EA = window.ExcalidrawAutomate;
 		const ea = EA && EA.getAPI ? EA.getAPI() : EA;
-		if (!file || !ea || typeof ea.create !== "function") return new Notice("Excalidraw is off: turn it on in Settings > Community plugins.");
+		if (!file) return;
+		if (!ea || typeof ea.create !== "function") {
+			// Not installed (the usual case on a fresh Obsidian) or installed but off: say which, and link the plugin's page.
+			const installed = !!(this.app.plugins && this.app.plugins.manifests && this.app.plugins.manifests["obsidian-excalidraw-plugin"]);
+			const note = document.createDocumentFragment();
+			note.appendText(installed ? "Excalidraw is off: turn it on in Settings > Community plugins. " : "Drawings use the free Excalidraw plugin. ");
+			if (!installed) note.createEl("a", { text: "Install Excalidraw", href: "obsidian://show-plugin?id=obsidian-excalidraw-plugin" });
+			return new Notice(note, 12000);
+		}
 		const folder = folderOf(file, "Drawings");
 		await ensureFolder(this.app, folder);
 		const name = freeName(this.app, folder, `${file.basename} · drawing`, "excalidraw.md");
