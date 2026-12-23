@@ -2,7 +2,7 @@
 
 **Take lecture notes as fast as the teacher talks.** Type `/` for a definition, theorem or exercise block. Type `\sigma` for σ. Hit `##` and the headings number themselves. Tables grow as you write.
 
-![StudyOS Notes: numbered headings, the / menu, symbols by name, arrows as you type](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/demo.gif)
+![StudyOS Notes in Obsidian: a numbered heading, the / menu, symbols by name, arrows and powers as you type](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/demo.gif)
 
 Made by a student, for students (maths, engineering, computer science, any course heavy on formulas and structure). Works on desktop and mobile. Everything stays plain Markdown, so your notes are yours.
 
@@ -39,16 +39,18 @@ Highlight selection, insert a table, add or delete a row or column, renumber hea
 
 | | |
 | --- | --- |
-| ![Numbered heading](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-1-numbered-heading.png) | ![The / menu](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-2-slash-menu.png) |
-| `##` + Space: a numbered part | `/def`: the blocks menu |
-| ![Symbols by name](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-3-symbols.png) | ![A finished note](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-4-finished-note.png) |
-| `\Sigma`: Σ and its neighbours | A finished note |
+| ![The / menu](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-1-slash-menu.png) | ![Symbols by name](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-2-symbols.png) |
+| `/`: the blocks menu | `\in`: symbols by name |
+| ![A finished lecture note](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-3-finished-note.png) | ![Quick search](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-4-quick-search.png) |
+| A finished lecture note | Quick search (Ctrl+Shift+K) |
 
 ## Privacy and network use
 
 Typing features, symbols, tables and writing help run on your device and send nothing anywhere. Only **Format note** uses the network, and only if you add your own API key in the plugin settings: the note text (or photos) you choose goes to Google Gemini or Groq, under your own account. Keys are stored in the plugin settings (an option keeps them on each device only, not in the synced settings file). I run no server and need no account.
 
 ## StudyOS Core
+
+**It is not on sale yet.** [Join the waiting list](https://tally.so/r/BEBA9A) (a form on Tally) if you want it. The planned price is $10, paid once, with no subscription and no account. So far it has been tested on Linux only, and it is made for a computer, not a phone.
 
 StudyOS Core is a ready-made Obsidian vault for university students, built around these note tools. You pick your language and field of study, then you have:
 
@@ -57,9 +59,7 @@ StudyOS Core is a ready-made Obsidian vault for university students, built aroun
 - the mark you need on the exam, with several grading scales (no GPA or letter grades);
 - optional AI photo reading with your own Gemini or Groq key (18 and over).
 
-**It is not on sale yet.** The planned price is $10, paid once, with no subscription and no account. So far it has been tested on Linux only, and it is made for a computer, not a phone.
-
-This plugin is free and works on its own in any vault. It mentions StudyOS Core in two places: its settings, and the bottom of Quick search in vaults that are not StudyOS. That mention is a fixed line with a link: nothing is loaded from the internet, nothing pops up, and nothing is shown while you write.
+This plugin is free and works on its own in any vault. It mentions StudyOS Core in two places: its settings, and the bottom of Quick search in vaults that are not StudyOS. That mention is a fixed line with a link (in settings, also a button that opens the waiting list form on tally.so in your browser): nothing is loaded from the internet, nothing pops up, and nothing is shown while you write.
 
 ## Feedback
 
