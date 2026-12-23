@@ -23,8 +23,8 @@ Made by a student, for students (maths, engineering, computer science, any cours
 ## What you get
 
 ### Write faster
-- **`/` menu of study blocks.** Part, Section, Definition, Example, Important, Exam tip, Exercise (numbered), Solution (folded), Theorem, Method, Summary, Self-test, Table, Formula, Fraction, Matrix, System of equations, Sum, Integral, Limit, Truth table, lists, Code, Drawing (needs the free Excalidraw plugin), Mind map (canvas), Divider. A few letters filter it: `/def`, `/ex`, `/tab`, `/matrice`. Two letters of a symbol's name also list that symbol: `/union` gives ∪.
-- **About 280 symbols by name, in English and French.** `\sigma` σ, `\in` ∈, `\to` →, `\reunion` ∪, `\pour-tout` ∀, `\appartient` ∈. Greek, arrows, logic, sets, relations, operators, fractions, units. `\` alone lists the symbols already in your note, then your recent ones. On a French keyboard, where `\` is AltGr+8, type `/` and the name instead.
+- **`/` menu of study blocks.** Part, Section, Definition, Example, Important, Exam tip, Exercise (numbered), Solution (folded), Theorem, Method, Summary, Self-test, Table, Formula, lists, Code, Drawing (Excalidraw), Mind map (canvas), Divider. A few letters filter it: `/def`, `/ex`, `/tab`.
+- **About 260 symbols by name.** `\sigma` σ, `\in` ∈, `\to` →. Greek, arrows, logic, sets, relations, operators, fractions, units. `\` alone lists the symbols already in your note, then your recent ones.
 - **Signs as you type.** `->` becomes →, `=>` ⇒, `<=` ≤, `>=` ≥, `!=` ≠, `x^2` x², `q_0` q₀, `x^{n+1}` xⁿ⁺¹. Ctrl+Z gives back what you typed.
 - **Tables you can grow.** `/table` picks the size on a grid. Hover a table for a bar to add or delete rows and columns.
 - **Formatting bar** over any selection: bold, highlight, italic, strike, code, superscript, subscript, math, and braces with a label on formulas.
