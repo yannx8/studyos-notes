@@ -70,7 +70,7 @@ class QuickSearch extends QS.Modal {
 		const n = this.results.length;
 		if (ev.key === "ArrowDown" && n) { ev.preventDefault(); this.select((this.sel + 1) % n); }
 		else if (ev.key === "ArrowUp" && n) { ev.preventDefault(); this.select((this.sel - 1 + n) % n); }
-		else if (ev.key === "Enter" && n) { ev.preventDefault(); this.open(this.results[this.sel], ev.ctrlKey || ev.metaKey); }
+		else if (ev.key === "Enter" && n) { ev.preventDefault(); this.openResult(this.results[this.sel], ev.ctrlKey || ev.metaKey); }
 		else if (ev.key === "Tab") {
 			ev.preventDefault();
 			const i = QS_FILTERS.findIndex((f) => f[0] === this.filter);
@@ -189,7 +189,7 @@ class QuickSearch extends QS.Modal {
 			txt.createDiv({ cls: "sos-qs-meta", text: [type, x.course, x.status && x.type !== "course" ? x.status : ""].filter(Boolean).join(" · ") });
 			if (snippet) txt.createDiv({ cls: "sos-qs-snippet", text: snippet });
 			row.addEventListener("mousemove", () => { if (this.sel !== i) this.select(i); });
-			row.addEventListener("click", (ev) => this.open(this.results[i], ev.ctrlKey || ev.metaKey));
+			row.addEventListener("click", (ev) => this.openResult(this.results[i], ev.ctrlKey || ev.metaKey));
 			return row;
 		});
 		if (this.rows[this.sel]) this.input.setAttr("aria-activedescendant", this.rows[this.sel].id);
@@ -237,7 +237,8 @@ class QuickSearch extends QS.Modal {
 		}, 120);
 	}
 
-	open(r, newTab) {
+	/** Open a result (not `open`: that is Obsidian's Modal.open, which shows this window). */
+	openResult(r, newTab) {
 		if (!r) return;
 		this.close();
 		const core = window.__studyos && window.__studyos.mod && window.__studyos.mod.core;
