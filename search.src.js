@@ -47,6 +47,11 @@ class QuickSearch extends QS.Modal {
 		this.preview = body.createDiv("sos-qs-preview");
 		const foot = root.createDiv("sos-qs-foot");
 		foot.setText("↑↓ move · Enter open · Ctrl+Enter new tab · Tab next filter · Esc close");
+		// Outside a StudyOS vault: one line under the results about where courses and exams come ready-made.
+		if (typeof CORE_URL === "string" && !this.app.vault.getAbstractFileByPath("02 Academics")) {
+			const more = root.createDiv({ cls: "sos-qs-more", text: "Courses, exams and assignments come ready-made in StudyOS Core (not on sale yet). " });
+			more.createEl("a", { text: "About StudyOS Core", href: CORE_URL });
+		}
 		this.drawChips();
 		this.input.addEventListener("input", () => { this.sel = 0; this.run(); });
 		this.input.addEventListener("keydown", (ev) => this.key(ev));

@@ -18,7 +18,7 @@ Made by a student, for students (maths, engineering, computer science, any cours
 
 **In class notes** (a note with `type: lecture` or `type: class-note`): numbered headings that stay in order, line-start shortcuts, word completion and typo fixes learned from your own notes, Format note (AI), Pages per class day.
 
-**In the StudyOS vault only:** Photos → notes (it files each photo into the right course and lecture, so it needs the StudyOS course structure), course-aware quick search, phone/PC sync merge. Outside that vault these commands tell you so and do nothing.
+**Not in this version:** Photos → notes needs a ready-made course structure, so it is part of [StudyOS Core](#studyos-core).
 
 ## What you get
 
@@ -31,11 +31,6 @@ Made by a student, for students (maths, engineering, computer science, any cours
 - **Numbered headings** (class notes): `##` + space starts a part (I.), `###` a section (1.), `####` a subsection (1.1). Four numbering styles. Lettered lists: `a)` then Enter gives `b)`.
 - **Writing help** (class notes): word completion in grey, next-word prediction and obvious typo fixes, learned from your own notes, offline, in any language. Each part can be turned off.
 - **Format note** (class notes, needs your own Gemini or Groq key): tidies a messy lecture note. Leave a line like `@ai add a comparison table` to steer it.
-
-### Capture and organise (StudyOS vault)
-- **Photos → notes.** Photos of the board or a notebook page are saved at once, even offline. When online an AI model reads them and proposes where each part belongs, with sketches cropped out as images. You review, then insert.
-- **Quick search** (Ctrl+Shift+K): courses, lectures, TD, TP, exams and assignments, English and French.
-- **Phone and PC in sync.** With Syncthing, notes edited on both devices are merged instead of duplicated.
 
 ## Commands
 
@@ -54,9 +49,22 @@ Highlight selection, insert a table, add or delete a row or column, renumber hea
 
 Typing features, symbols, tables and writing help run on your device and send nothing anywhere. Only **Format note** uses the network (and **Photos → notes** in the StudyOS vault edition), and only if you add your own API key in the plugin settings: the note text (or photos) you choose goes to Google Gemini or Groq (or Anthropic if you use that key), under your own account. Keys are stored in the plugin settings (an option keeps them on each device only, not in the synced settings file). I run no server and need no account.
 
-## StudyOS
+## StudyOS Core
 
-StudyOS Notes is the note-taking engine of **StudyOS**, a complete Obsidian vault for students (timetable, deadlines, marks, reviews, NotebookLM per course). The plugin works on its own in any vault.
+StudyOS Core is a ready-made Obsidian vault for university students, built around these note tools. You pick your language and field of study, then you have:
+
+- your week and classes, assignments and exams in one place, and a study timer;
+- spaced-repetition revision (answer from memory, then compare);
+- the mark you need on the exam, with several grading scales (no GPA or letter grades);
+- optional AI photo reading with your own Gemini or Groq key (18 and over).
+
+**It is not on sale yet.** The planned price is $10, paid once, with no subscription and no account. So far it has been tested on Linux only, and it is made for a computer, not a phone.
+
+This plugin is free and works on its own in any vault. It mentions StudyOS Core in two places: its settings, and the bottom of Quick search in vaults that are not StudyOS. That mention is a fixed line with a link: nothing is loaded from the internet, nothing pops up, and nothing is shown while you write.
+
+## Feedback
+
+What gets in your way in class, what is missing, what broke: [open an issue on GitHub](https://github.com/yannx8/studyos-notes/issues/new) (needs a free GitHub account). Say which device you use and what you typed. The plugin sends nothing by itself.
 
 ## Support
 

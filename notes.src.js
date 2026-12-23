@@ -1984,5 +1984,11 @@ class Settings extends PluginSettingTab {
 			effort("formatEffort", "Format effort", "How long the model thinks when formatting a note.");
 			effort("photoEffort", "Photo reading effort", "How long the model thinks when reading photos."); // @vault-line
 		}
+		if (typeof CORE_URL === "string") {
+			new Setting(el).setName("Give feedback").setDesc("Tell me what gets in your way or what is missing. Opens the page that says how; nothing is sent from the plugin.")
+				.addButton((b) => b.setButtonText("Give feedback").onClick(() => window.open(FEEDBACK_URL)));
+			new Setting(el).setName("StudyOS Core").setDesc("A ready-made study vault built around these tools: timetable, assignments and exams, spaced revision. Not on sale yet; planned at $10, one time. This plugin stays free.")
+				.addButton((b) => b.setButtonText("Read more").onClick(() => window.open(CORE_URL)));
+		}
 	}
 }
