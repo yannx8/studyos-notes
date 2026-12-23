@@ -1,6 +1,6 @@
 // Rebuilds main.js (with words/en.txt and fr.txt inside, since a release ships only main.js).
 //   node build.js          the store build: no filesystem access outside the vault, no eval, no StudyOS-vault bridge.
-//   node build.js --vault  the full build for the StudyOS vault (Photos → notes, Hivi, timetable import): dist-vault/main.js
+//   node build.js --vault  the full build for the StudyOS vault (Photos → notes, timetable import): dist-vault/main.js
 // Code that only the vault needs sits between "// @vault-start" and "// @vault-end" (or on a line ending "// @vault-line").
 const fs = require("fs");
 const vault = process.argv.includes("--vault");

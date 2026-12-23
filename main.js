@@ -96,7 +96,7 @@ const splitSecrets = (settings, dataOnDisk) => {
 	}
 	return { data, local };
 };
-const DEFAULTS = { trashDropped: false, arrows: true, scripts: true, numbering: true, shortcuts: true, fixes: true, ghost: true, phrases: true, sensitivity: "more", courseWords: true, autocorrect: true, toolbar: true, style: "roman-decimal", provider: "claude", apiKey: "", photoModel: "claude-opus-5-5", geminiModel: "gemini-4-hydrogen", geminiFallbacks: "gemini-3.8-flash, gemini-flash-latest", formatEffort: "high", photoEffort: "low", groqKey: "", groqModel: "openai/gpt-oss-120b", groqVisionModel: "qwen/qwen3.8-27b", groqFallbacks: "openai/gpt-oss-20b" };
+const DEFAULTS = { trashDropped: false, arrows: true, scripts: true, numbering: true, shortcuts: true, fixes: true, ghost: true, phrases: true, sensitivity: "more", courseWords: true, autocorrect: true, toolbar: true, style: "roman-decimal", apiKey: "", geminiModel: "gemini-4-hydrogen", geminiFallbacks: "gemini-3.8-flash, gemini-flash-latest", formatEffort: "high", photoEffort: "low", groqKey: "", groqModel: "openai/gpt-oss-120b", groqVisionModel: "qwen/qwen3.8-27b", groqFallbacks: "openai/gpt-oss-20b" };
 
 // ---------- helpers ----------
 
@@ -700,7 +700,7 @@ class Lexicon {
 /**
  * Score of a correction: prior × log(how common) − perEdit × slip cost; the best must lead the next by `margin` (log).
  * A short unknown word is often real jargon ("tuple"), so its fix must also score above `shortFloor`.
- * Tuned on real notes with .claude/work/typo-bench.js.
+ * Tuned on real notes.
  */
 const TYPO = { prior: 0.5, perEdit: 4, margin: Math.log(4), shortFloor: -10 };
 /** Endings that make a valid word of a listed one ("downsides", "used"): such a word is left alone. */
@@ -1000,7 +1000,7 @@ function lastWords(text) {
 /**
  * How sure a guess must be, per sensitivity: `share` of the likely words with that start, `next` of the words seen
  * after the last ones (seen at least `seen` times); `lex`: weight of the word lists against the notes' own counts,
- * `common`: how frequent a list word must be to be shown. Tuned on real notes with .claude/work/completion-tune.js.
+ * `common`: how frequent a list word must be to be shown. Tuned on real notes.
  */
 const PREDICT = {
 	fewer: { share: 0.8, next: 0.75, chain: 0.9, seen: 3, lex: 0.3, common: 1e-6 },
@@ -1706,7 +1706,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		await this.app.vault.adapter.write(`${this.manifest.dir}/${SECRETS_FILE}`, JSON.stringify(local, null, 2));
 		await this.saveData(data);
 	}
-	/** Hivi writes routes and models into data.json, and keys into secrets.local.json: picked up without a restart. */
+	/** Settings changed on disk (by sync): picked up without a restart. */
 	async onExternalSettingsChange() { await this.loadSettings(); }
 	/** Numbered headings only in class notes (lectures, anything under 02 Academics/Courses except the course pages). */
 	isCourseNote(state) {
@@ -1742,7 +1742,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		}
 		this._phrases = null;
 	}
-	/** The words of a note's course (its notes and Hivi's notes on it) for completion; null until built. Rebuilt at most once a minute after a change. */
+	/** The words of a note's course (all its notes) for completion; null until built. Rebuilt at most once a minute after a change. */
 	coursePhrases(file) {
 		const root = courseRoot(file.path);
 		return root ? this.phrases(root, 60000) : null;
@@ -1774,8 +1774,6 @@ module.exports = class StudyOSNotes extends Plugin {
 	}
 	async buildPhrases(root) {
 		const m = new Phrases(), files = this.app.vault.getMarkdownFiles().filter((f) => (!root || f.path.startsWith(`${root}/`)) && !f.path.endsWith(".excalidraw.md"));
-		const known = root && this.app.vault.getAbstractFileByPath(`00 System/Hivi/knowledge/${root.split("/").pop()}.md`);
-		if (known) files.push(known);
 		for (let i = 0; i < files.length; i++) {
 			m.add(plainText(await this.app.vault.cachedRead(files[i])));
 			if (i % 20 === 19) await new Promise((r) => setTimeout(r, 0)); // typing stays smooth while a big course is read
@@ -1822,7 +1820,7 @@ class Settings extends PluginSettingTab {
 		const el = this.containerEl;
 		el.empty();
 		const s = this.plugin.settings;
-		// The store build (it has CORE_URL) has no Hivi, photos or voice notes: their settings are for the vault build only.
+		// The store build (it has CORE_URL) has no photos: their settings are for the vault build only.
 		const inVault = typeof CORE_URL !== "string";
 		const toggle = (key, name, desc) => new Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }));
 		toggle("numbering", "Numbered headings", "## + space starts a numbered part, ### a section, #### a subsection…; the numbers stay in order.");
@@ -1848,24 +1846,16 @@ class Settings extends PluginSettingTab {
 		toggle("phrases", "Predict next words", "After a space, the words that usually follow in your notes (\"Domain Name System\"). Off: only the word you are typing.");
 		new Setting(el).setName("How often to suggest").setDesc("Fewer: only when it is almost sure (right about 7 times in 10). More: suggests sooner, wrong more often.")
 			.addDropdown((d) => d.addOptions({ fewer: "Fewer, surer", balanced: "Balanced", more: "More" }).setValue(s.sensitivity).onChange(async (v) => { s.sensitivity = v; await this.plugin.save(); }));
-		toggle("courseWords", "Learn from the course's notes", inVault ? "Use every note of the course and Hivi's notes on it, not only the note you are in." : "Use every note of the course, not only the note you are in.");
+		toggle("courseWords", "Learn from the course's notes", "Use every note of the course, not only the note you are in.");
 		toggle("autocorrect", "Fix obvious typos", "On a computer, after a space: a word one letter off from the only likely word (\"protocl\" → \"protocol\"). Words you use in your notes are never touched. Backspace right after gives your word back and keeps it. Languages: Settings › Editor › spellcheck. On a phone the keyboard does this.");
 		new Setting(el).setName("Forget what writing help learned").setDesc("Words you refused or kept come back to normal; course words are read again from the notes.")
 			.addButton((b) => b.setButtonText("Forget").onClick(() => { this.plugin.forgetWriting(); new Notice("Writing help starts over."); }));
 
-		// AI per task, shared with Hivi (he reads and writes these same settings): both keys, a route per task, status.
+		// AI: both keys, which one to try first, status.
 		new Setting(el).setName("AI").setHeading();
-		let st = {};
 		const when = (t) => (t ? window.moment(t).calendar(null, { sameDay: "HH:mm", lastDay: "[yesterday] HH:mm", nextDay: "[tomorrow] HH:mm", sameElse: "D MMM HH:mm" }) : "");
-		const statusOf = (p) => {
-			const x = st[p] || {};
-			if (x.bad) return `Key refused (${when(x.bad)}): paste a new one.`;
-			if (x.spentUntil > Date.now()) return `Limit reached, back ${when(x.spentUntil)}.`;
-			if (x.ok) return `Working · last answer ${when(x.ok)}.`;
-			return "";
-		};
 		const keyRow = (field, name, where, provider) => {
-			const set = new Setting(el).setName(name).setDesc([where, statusOf(provider)].filter(Boolean).join(" · "));
+			const set = new Setting(el).setName(name).setDesc(where);
 			set.addText((t) => {
 				t.inputEl.type = "password";
 				t.setPlaceholder("paste the key").setValue(s[field]).onChange(async (v) => { s[field] = v.trim(); await this.plugin.save(); });
@@ -1876,9 +1866,8 @@ class Settings extends PluginSettingTab {
 				try { await testReader(s, provider); new Notice(`${name}: works.`); } catch (e) { new Notice(`${name}: not working (${e.message}).`, 8000); }
 				b.setDisabled(false);
 			}));
-			if ((st[provider] || {}).bad) set.descEl.addClass("mod-warning");
 		};
-		keyRow("groqKey", "Groq key", inVault ? "console.groq.com › API Keys. Fast: chat, actions, voice notes, text files." : "console.groq.com › API Keys. Used by Format note.", "groq");
+		keyRow("groqKey", "Groq key", inVault ? "console.groq.com › API Keys. Fast: actions, text files." : "console.groq.com › API Keys. Used by Format note.", "groq");
 		keyRow("apiKey", "Gemini key", inVault ? "aistudio.google.com › Get API key. Reads photos, scans and long documents best." : "aistudio.google.com › Get API key. Used by Format note.", "gemini");
 		// Older versions stored the keys in the synced settings file. They now stay on each device; this removes the
 		// synced copy once every device has opened Obsidian (each keeps its own then).
@@ -1894,11 +1883,8 @@ class Settings extends PluginSettingTab {
 				await this.plugin.save();
 			});
 		});
-		if (inVault) route("chat", "Chat and actions", "Hivi's answers and the things you ask him to do. Auto: Groq, then Gemini.");
 		if (inVault) route("files", "Photos and files", "Notebook pages, photos, PDFs, scanned timetables, syllabus. Auto: Gemini, then Groq.");
 		route("writing", inVault ? "Long writing" : "Which AI first", inVault ? "Format note, long explanations. Auto: Gemini, then Groq." : "For Format note. Auto: Gemini, then Groq.");
-		if (inVault) route("voice", "Voice notes", "Hivi on Telegram. Auto: Groq Whisper, then Gemini.");
-		if (st.last) new Setting(el).setDesc(`Last answer: ${st.last.provider === "groq" ? "Groq" : "Gemini"} for ${st.last.task}, ${when(st.last.at)}.`);
 
 		// A dropdown of the models a key can use, loaded from the provider; the saved choice stays even if it isn't listed.
 		const modelPicker = (key, name, desc, provider) => {
@@ -1908,7 +1894,7 @@ class Settings extends PluginSettingTab {
 				if (!keyOf(s, provider)) return set.setDesc(`${desc} Add the key to load the list of models.`);
 				listModels(s, provider).then((list) => {
 					d.selectEl.empty();
-					if (provider === "gemini" && (inVault || s[key] === "auto")) { const L = s.geminiLatest || {}; d.addOption("auto", `Latest (auto)${L.model ? `: ${L.model}` : ""}`); }
+					if (provider === "gemini" && s[key] === "auto") { const L = s.geminiLatest || {}; d.addOption("auto", `Latest (auto)${L.model ? `: ${L.model}` : ""}`); }
 					for (const m of list) d.addOption(m.id, m.label);
 					if (s[key] !== "auto" && !list.some((m) => m.id === s[key])) d.addOption(s[key], `${s[key]} (not offered to this key)`);
 					d.setValue(s[key]);
@@ -1925,8 +1911,7 @@ class Settings extends PluginSettingTab {
 		}
 		if (s.apiKey) {
 			new Setting(el).setName("Gemini models").setHeading();
-			const L = s.geminiLatest || {};
-			modelPicker("geminiModel", "Model", !inVault ? "Formats your notes." : `Always tried first, for photos and text. Latest (auto): Hivi checks once a day which newest model answers on your free key, never a paid one.${L.reason ? ` Last check: ${L.reason}` : ""}`, "gemini");
+			modelPicker("geminiModel", "Model", !inVault ? "Formats your notes." : "Always tried first, for photos and text.", "gemini");
 			fallbacks("geminiFallbacks");
 		}
 		if (s.apiKey || s.groqKey) {
@@ -2127,26 +2112,6 @@ async function mergeNew(s, noteText, markdown) {
 	return { markdown: String(r.markdown || ""), already: !!r.already || !String(r.markdown || "").trim() };
 }
 
-async function callClaude(s, images, context) {
-	const model = s.photoModel || "claude-opus-5-5";
-	const fallback = model === "claude-opus-5-5" || model === "claude-sonnet-5-5";
-	const headers = { "content-type": "application/json", "x-api-key": s.apiKey, "anthropic-version": "2026-10-21" };
-	if (fallback) headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
-	const body = {
-		model, max_tokens: 16000, system: systemPrompt(),
-		output_config: { effort: "medium", format: { type: "json_schema", schema: RESULT_SCHEMA } },
-		messages: [{ role: "user", content: [...images.map((data) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } })), { type: "text", text: context }] }],
-	};
-	if (fallback) body.fallbacks = "default";
-	const r = await requestUrl({ url: "https://api.anthropic.com/v1/messages", method: "POST", headers, body: JSON.stringify(body), throw: false });
-	if (r.status !== 200) throw httpError(r);
-	const j = r.json;
-	if (j.stop_reason === "refusal") throw Object.assign(new Error("The model declined to read these photos."), { final: true });
-	if (j.stop_reason === "max_tokens") throw new Error("The answer was cut (too much on the photos): try fewer photos at once.");
-	const block = (j.content || []).find((b) => b.type === "text");
-	if (!block) throw new Error("Empty answer.");
-	return JSON.parse(block.text);
-}
 
 async function callAi(s, images, context) {
 	const { text } = await askAi(s, {
@@ -2162,7 +2127,7 @@ async function callAi(s, images, context) {
  * it moves on to the fallback models in order. A fallback that does not exist or refuses the request is skipped too.
  * Returns { text, model } so the caller can say which model answered.
  */
-/** The main Gemini model: the one chosen, or with Latest (auto) the one Hivi found today (Gemini 4 Hydrogen until then). */
+/** The main Gemini model: the one chosen, or with Latest (auto) the one found today (Gemini 4 Hydrogen until then). */
 const geminiMain = (s) => (s.geminiModel === "auto" ? (s.geminiLatest && s.geminiLatest.model) || "gemini-4-hydrogen" : s.geminiModel || DEFAULTS.geminiModel);
 
 async function gemini(s, body, effort) {
@@ -2245,8 +2210,8 @@ async function groq(s, body, effort) {
 	throw Object.assign(new Error(`all models busy (${err.message})`), { final: false });
 }
 
-// AI per task, same rules as Hivi (telegram-inbox.js): chat goes to Groq first, photos/files and long writing to
-// Gemini first; each falls back to the other provider. The routes live in these settings (aiRoutes), shared with Hivi.
+// AI per task: chat goes to Groq first, photos/files and long writing to
+// Gemini first; each falls back to the other provider. The routes live in these settings (aiRoutes).
 const AI_AUTO = { chat: ["groq", "gemini"], files: ["gemini", "groq"], writing: ["gemini", "groq"] };
 function aiOrder(s, task) {
 	const pick = (s.aiRoutes || {})[task] || "auto";
@@ -2274,7 +2239,7 @@ async function askAi(s, body, effort, task) {
 	}
 	throw err;
 }
-/** A provider's key ("gemini" by default; Claude and Gemini share apiKey, Groq has its own). */
+/** A provider's key (Gemini unless said otherwise). */
 const keyOf = (s, provider) => (provider === "groq" ? s.groqKey : provider === "gemini" ? s.apiKey : s.apiKey || s.groqKey);
 /** True when some provider can do text work (Format note, scanned timetables). */
 const aiReady = (s) => !!(s.apiKey || s.groqKey);
@@ -2314,8 +2279,6 @@ async function testReader(s, provider = s.provider) {
 		if (r.status !== 200) throw httpError(r);
 		return;
 	}
-	const r = await requestUrl({ url: "https://api.anthropic.com/v1/messages", method: "POST", headers: { "content-type": "application/json", "x-api-key": s.apiKey, "anthropic-version": "2026-10-21" }, body: JSON.stringify({ model: s.photoModel, max_tokens: 16, output_config: { effort: "low" }, messages: [{ role: "user", content: "Say OK." }] }), throw: false });
-	if (r.status !== 200) throw httpError(r);
 }
 
 

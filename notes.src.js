@@ -33,7 +33,8 @@ const splitSecrets = (settings, dataOnDisk) => {
 	}
 	return { data, local };
 };
-const DEFAULTS = { trashDropped: false, arrows: true, scripts: true, numbering: true, shortcuts: true, fixes: true, ghost: true, phrases: true, sensitivity: "more", courseWords: true, autocorrect: true, toolbar: true, style: "roman-decimal", provider: "claude", apiKey: "", photoModel: "claude-opus-5-5", geminiModel: "gemini-4-hydrogen", geminiFallbacks: "gemini-3.8-flash, gemini-flash-latest", formatEffort: "high", photoEffort: "low", groqKey: "", groqModel: "openai/gpt-oss-120b", groqVisionModel: "qwen/qwen3.8-27b", groqFallbacks: "openai/gpt-oss-20b" };
+const DEFAULTS = { trashDropped: false, arrows: true, scripts: true, numbering: true, shortcuts: true, fixes: true, ghost: true, phrases: true, sensitivity: "more", courseWords: true, autocorrect: true, toolbar: true, style: "roman-decimal", apiKey: "", geminiModel: "gemini-4-hydrogen", geminiFallbacks: "gemini-3.8-flash, gemini-flash-latest", formatEffort: "high", photoEffort: "low", groqKey: "", groqModel: "openai/gpt-oss-120b", groqVisionModel: "qwen/qwen3.8-27b", groqFallbacks: "openai/gpt-oss-20b" };
+Object.assign(DEFAULTS, { provider: "claude", photoModel: "claude-opus-5-5" }); // @vault-line
 
 // ---------- helpers ----------
 
@@ -640,7 +641,7 @@ class Lexicon {
 /**
  * Score of a correction: prior × log(how common) − perEdit × slip cost; the best must lead the next by `margin` (log).
  * A short unknown word is often real jargon ("tuple"), so its fix must also score above `shortFloor`.
- * Tuned on real notes with .claude/work/typo-bench.js.
+ * Tuned on real notes.
  */
 const TYPO = { prior: 0.5, perEdit: 4, margin: Math.log(4), shortFloor: -10 };
 /** Endings that make a valid word of a listed one ("downsides", "used"): such a word is left alone. */
@@ -940,7 +941,7 @@ function lastWords(text) {
 /**
  * How sure a guess must be, per sensitivity: `share` of the likely words with that start, `next` of the words seen
  * after the last ones (seen at least `seen` times); `lex`: weight of the word lists against the notes' own counts,
- * `common`: how frequent a list word must be to be shown. Tuned on real notes with .claude/work/completion-tune.js.
+ * `common`: how frequent a list word must be to be shown. Tuned on real notes.
  */
 const PREDICT = {
 	fewer: { share: 0.8, next: 0.75, chain: 0.9, seen: 3, lex: 0.3, common: 1e-6 },
@@ -1546,47 +1547,6 @@ module.exports = class StudyOSNotes extends Plugin {
 		setTimeout(() => this.app.vault.offref(ref), 20000);
 	}
 
-	// @vault-start
-	/**
-	 * Timetables sent to Hivi: he leaves .studyos/import-jobs/<id>.json; StudyOS imports the PDF here (the week, its
-	 * sessions, new courses; the PDF moves to Timetable/PDF) without asking, and the outcome goes to
-	 * .studyos/photo-done/<id>.json, where Hivi edits his Telegram message with it.
-	 */
-	async importJobs() {
-		const a = this.app.vault.adapter, dir = ".studyos/import-jobs";
-		if (this.importing || !(await a.exists(dir))) return;
-		this.importing = true;
-		try {
-			for (const p of (await a.list(dir)).files.filter((f) => f.endsWith(".json"))) {
-				let job;
-				try { job = JSON.parse(await a.read(p)); } catch (e) { await a.remove(p); continue; }
-				const out = { kind: "timetable", text: "", note: "" };
-				try {
-					const file = this.app.vault.getAbstractFileByPath(job.file);
-					if (!file) throw new Error(`le PDF n'est plus dans le coffre (${job.file})`);
-					if (!(window.__studyos && window.__studyos.mod)) {
-						const code = await a.read("00 System/scripts/studyos/views/_load.js");
-						await new (Object.getPrototypeOf(async () => {}).constructor)("app", code)(this.app);
-					}
-					const core = window.__studyos.mod.core, said = [];
-					// The student sent it on purpose: a week already imported is replaced, a choice takes the first answer.
-					const ui = { notify: (t) => said.push(String(t)), confirm: async () => true, pick: async (labels, values) => (values || labels)[0], form: async () => { throw new Error("une question à te poser dans Obsidian"); } };
-					const r = await core.runEndpoint(this.app, "importTimetable", { file, force: true, ui });
-					if (!r) throw new Error(said.join(" ") || "l'import n'a rien donné");
-					const weekNote = r.path || (r.file && r.file.path) || "";
-					const created = (r.created || []).length ? ` Nouveau cours : ${r.created.join(", ")}.` : "";
-					out.text = `Emploi du temps importé : semaine ${r.week ? r.week.number : ""}${r.replaced ? " (remplacée)" : ""}, ${r.page ? r.page.sessions.length : "?"} cours pour ta classe.${created} Tes rappels de cours suivent.`;
-					out.note = weekNote;
-				} catch (e) {
-					out.text = `Je n'ai pas pu importer l'emploi du temps : ${e.message}. Il est dans ton Inbox, le bouton Import le reprend.`;
-				}
-				await a.mkdir(".studyos/photo-done").catch(() => {});
-				await a.write(`.studyos/photo-done/${job.id}.json`, JSON.stringify(out));
-				await a.remove(p);
-			}
-		} finally { this.importing = false; }
-	}
-	// @vault-end
 
 	/** This device's keys file (never synced), and the one-time copy of keys still in data.json. */
 	async readSecrets(data) {
@@ -1702,51 +1662,18 @@ module.exports = class StudyOSNotes extends Plugin {
 		});
 		this.registerDomEvent(window, "online", () => this.photos.process());
 		this.registerInterval(window.setInterval(() => this.photos.process(), 5 * 60 * 1000));
-		// @vault-start
-		if (!this.app.isMobile) {
-			this.app.workspace.onLayoutReady(() => this.importJobs().catch((e) => console.warn("[StudyOS] timetable job", e)));
-			this.registerInterval(window.setInterval(() => this.importJobs().catch((e) => console.warn("[StudyOS] timetable job", e)), 10000));
-		}
-		// @vault-end
 		// Files dropped or pasted from the computer: Obsidian writes its copy, then the original goes to the Recycle Bin.
 		if (!this.app.isMobile) {
 			this.registerDomEvent(document, "drop", (e) => this.moveOriginals(e.dataTransfer), true);
 			this.registerDomEvent(document, "paste", (e) => this.moveOriginals(e.clipboardData), true);
 		}
-		// @vault-start
-		if (!this.app.isMobile) {
-			this.app.workspace.onLayoutReady(() => this.heartbeat());
-			this.registerInterval(window.setInterval(() => this.heartbeat(), 5 * 60 * 1000));
-		}
-		// @vault-end
 	}
-	// @vault-start
-	/** Obsidian open on the PC: tell Hivi's cloud relay (so it can say "PC on, bot stopped") and wake the bot if it stopped. */
-	async heartbeat() {
-		// Only the StudyOS vault ships Hivi: in any other vault nothing below runs, and ~/.studyos/config.json is never opened.
-		if (!(await this.app.vault.adapter.exists("00 System/scripts/tools/telegram-inbox.js"))) return;
-		const req = window.require, fs = req("fs"), path = req("path"), os = req("os");
-		// Syncthing starts with Obsidian on the PC (the student's choice, 2026-11-22), hidden.
-		this.photos.loadCore().then((core) => core && core.syncModule && core.syncModule(this.app)).then((S) => S && S.startWithObsidian(this.app)).catch(() => {});
-		let cfg = {};
-		try { cfg = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".studyos/config.json"), "utf8")); } catch (e) { return; }
-		if (cfg.STUDYOS_URL && cfg.STUDYOS_PC_KEY)
-			requestUrl({ url: `${cfg.STUDYOS_URL}/beat`, method: "POST", headers: { authorization: `Bearer ${cfg.STUDYOS_PC_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ who: "obsidian" }), throw: false }).catch(() => {});
-		const up = await requestUrl({ url: "http://127.0.0.1:47821/api/status", headers: { "x-studyos": "1" }, throw: false }).then((r) => r.status === 200, () => false);
-		if (up || !cfg.TG_TOKEN || Date.now() - (this.wokeAt || 0) < 10 * 60 * 1000) return;
-		const script = path.join(this.app.vault.adapter.getBasePath(), "00 System/scripts/tools/telegram-inbox.js");
-		if (!fs.existsSync(script)) return;
-		this.wokeAt = Date.now();
-		req("child_process").spawn("node", [script], { detached: true, stdio: "ignore", windowsHide: true, cwd: os.homedir() }).on("error", () => {}).unref();
-		console.log("[StudyOS Notes] Hivi was not running: started him");
-	}
-	// @vault-end
 	async save() {
 		const { data, local } = splitSecrets(this.settings, (await this.loadData()) || {});
 		await this.app.vault.adapter.write(`${this.manifest.dir}/${SECRETS_FILE}`, JSON.stringify(local, null, 2));
 		await this.saveData(data);
 	}
-	/** Hivi writes routes and models into data.json, and keys into secrets.local.json: picked up without a restart. */
+	/** Settings changed on disk (by sync): picked up without a restart. */
 	async onExternalSettingsChange() { await this.loadSettings(); }
 	// @vault-start
 	/** Attach: the file picker; photos are made lighter and go to the course's Photos folder, at the cursor. */
@@ -1798,7 +1725,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		}
 		this._phrases = null;
 	}
-	/** The words of a note's course (its notes and Hivi's notes on it) for completion; null until built. Rebuilt at most once a minute after a change. */
+	/** The words of a note's course (all its notes) for completion; null until built. Rebuilt at most once a minute after a change. */
 	coursePhrases(file) {
 		const root = courseRoot(file.path);
 		return root ? this.phrases(root, 60000) : null;
@@ -1830,8 +1757,6 @@ module.exports = class StudyOSNotes extends Plugin {
 	}
 	async buildPhrases(root) {
 		const m = new Phrases(), files = this.app.vault.getMarkdownFiles().filter((f) => (!root || f.path.startsWith(`${root}/`)) && !f.path.endsWith(".excalidraw.md"));
-		const known = root && this.app.vault.getAbstractFileByPath(`00 System/Hivi/knowledge/${root.split("/").pop()}.md`);
-		if (known) files.push(known);
 		for (let i = 0; i < files.length; i++) {
 			m.add(plainText(await this.app.vault.cachedRead(files[i])));
 			if (i % 20 === 19) await new Promise((r) => setTimeout(r, 0)); // typing stays smooth while a big course is read
@@ -1878,7 +1803,7 @@ class Settings extends PluginSettingTab {
 		const el = this.containerEl;
 		el.empty();
 		const s = this.plugin.settings;
-		// The store build (it has CORE_URL) has no Hivi, photos or voice notes: their settings are for the vault build only.
+		// The store build (it has CORE_URL) has no photos: their settings are for the vault build only.
 		const inVault = typeof CORE_URL !== "string";
 		const toggle = (key, name, desc) => new Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }));
 		toggle("numbering", "Numbered headings", "## + space starts a numbered part, ### a section, #### a subsection…; the numbers stay in order.");
@@ -1904,28 +1829,16 @@ class Settings extends PluginSettingTab {
 		toggle("phrases", "Predict next words", "After a space, the words that usually follow in your notes (\"Domain Name System\"). Off: only the word you are typing.");
 		new Setting(el).setName("How often to suggest").setDesc("Fewer: only when it is almost sure (right about 7 times in 10). More: suggests sooner, wrong more often.")
 			.addDropdown((d) => d.addOptions({ fewer: "Fewer, surer", balanced: "Balanced", more: "More" }).setValue(s.sensitivity).onChange(async (v) => { s.sensitivity = v; await this.plugin.save(); }));
-		toggle("courseWords", "Learn from the course's notes", inVault ? "Use every note of the course and Hivi's notes on it, not only the note you are in." : "Use every note of the course, not only the note you are in.");
+		toggle("courseWords", "Learn from the course's notes", "Use every note of the course, not only the note you are in.");
 		toggle("autocorrect", "Fix obvious typos", "On a computer, after a space: a word one letter off from the only likely word (\"protocl\" → \"protocol\"). Words you use in your notes are never touched. Backspace right after gives your word back and keeps it. Languages: Settings › Editor › spellcheck. On a phone the keyboard does this.");
 		new Setting(el).setName("Forget what writing help learned").setDesc("Words you refused or kept come back to normal; course words are read again from the notes.")
 			.addButton((b) => b.setButtonText("Forget").onClick(() => { this.plugin.forgetWriting(); new Notice("Writing help starts over."); }));
 
-		// AI per task, shared with Hivi (he reads and writes these same settings): both keys, a route per task, status.
+		// AI: both keys, which one to try first, status.
 		new Setting(el).setName("AI").setHeading();
-		let st = {};
-		// @vault-start
-		const fs = !this.app.isMobile && window.require ? window.require("fs") : null;
-		try { st = fs ? JSON.parse(fs.readFileSync(window.require("path").join(window.require("os").homedir(), ".studyos/ai-status.json"), "utf8")) : {}; } catch (e) { /* Hivi has not run yet */ }
-		// @vault-end
 		const when = (t) => (t ? window.moment(t).calendar(null, { sameDay: "HH:mm", lastDay: "[yesterday] HH:mm", nextDay: "[tomorrow] HH:mm", sameElse: "D MMM HH:mm" }) : "");
-		const statusOf = (p) => {
-			const x = st[p] || {};
-			if (x.bad) return `Key refused (${when(x.bad)}): paste a new one.`;
-			if (x.spentUntil > Date.now()) return `Limit reached, back ${when(x.spentUntil)}.`;
-			if (x.ok) return `Working · last answer ${when(x.ok)}.`;
-			return "";
-		};
 		const keyRow = (field, name, where, provider) => {
-			const set = new Setting(el).setName(name).setDesc([where, statusOf(provider)].filter(Boolean).join(" · "));
+			const set = new Setting(el).setName(name).setDesc(where);
 			set.addText((t) => {
 				t.inputEl.type = "password";
 				t.setPlaceholder("paste the key").setValue(s[field]).onChange(async (v) => { s[field] = v.trim(); await this.plugin.save(); });
@@ -1936,9 +1849,8 @@ class Settings extends PluginSettingTab {
 				try { await testReader(s, provider); new Notice(`${name}: works.`); } catch (e) { new Notice(`${name}: not working (${e.message}).`, 8000); }
 				b.setDisabled(false);
 			}));
-			if ((st[provider] || {}).bad) set.descEl.addClass("mod-warning");
 		};
-		keyRow("groqKey", "Groq key", inVault ? "console.groq.com › API Keys. Fast: chat, actions, voice notes, text files." : "console.groq.com › API Keys. Used by Format note.", "groq");
+		keyRow("groqKey", "Groq key", inVault ? "console.groq.com › API Keys. Fast: actions, text files." : "console.groq.com › API Keys. Used by Format note.", "groq");
 		keyRow("apiKey", "Gemini key", inVault ? "aistudio.google.com › Get API key. Reads photos, scans and long documents best." : "aistudio.google.com › Get API key. Used by Format note.", "gemini");
 		// Older versions stored the keys in the synced settings file. They now stay on each device; this removes the
 		// synced copy once every device has opened Obsidian (each keeps its own then).
@@ -1954,11 +1866,8 @@ class Settings extends PluginSettingTab {
 				await this.plugin.save();
 			});
 		});
-		if (inVault) route("chat", "Chat and actions", "Hivi's answers and the things you ask him to do. Auto: Groq, then Gemini.");
 		if (inVault) route("files", "Photos and files", "Notebook pages, photos, PDFs, scanned timetables, syllabus. Auto: Gemini, then Groq.");
 		route("writing", inVault ? "Long writing" : "Which AI first", inVault ? "Format note, long explanations. Auto: Gemini, then Groq." : "For Format note. Auto: Gemini, then Groq.");
-		if (inVault) route("voice", "Voice notes", "Hivi on Telegram. Auto: Groq Whisper, then Gemini.");
-		if (st.last) new Setting(el).setDesc(`Last answer: ${st.last.provider === "groq" ? "Groq" : "Gemini"} for ${st.last.task}, ${when(st.last.at)}.`);
 
 		// A dropdown of the models a key can use, loaded from the provider; the saved choice stays even if it isn't listed.
 		const modelPicker = (key, name, desc, provider) => {
@@ -1968,7 +1877,7 @@ class Settings extends PluginSettingTab {
 				if (!keyOf(s, provider)) return set.setDesc(`${desc} Add the key to load the list of models.`);
 				listModels(s, provider).then((list) => {
 					d.selectEl.empty();
-					if (provider === "gemini" && (inVault || s[key] === "auto")) { const L = s.geminiLatest || {}; d.addOption("auto", `Latest (auto)${L.model ? `: ${L.model}` : ""}`); }
+					if (provider === "gemini" && s[key] === "auto") { const L = s.geminiLatest || {}; d.addOption("auto", `Latest (auto)${L.model ? `: ${L.model}` : ""}`); }
 					for (const m of list) d.addOption(m.id, m.label);
 					if (s[key] !== "auto" && !list.some((m) => m.id === s[key])) d.addOption(s[key], `${s[key]} (not offered to this key)`);
 					d.setValue(s[key]);
@@ -1986,8 +1895,7 @@ class Settings extends PluginSettingTab {
 		}
 		if (s.apiKey) {
 			new Setting(el).setName("Gemini models").setHeading();
-			const L = s.geminiLatest || {};
-			modelPicker("geminiModel", "Model", !inVault ? "Formats your notes." : `Always tried first, for photos and text. Latest (auto): Hivi checks once a day which newest model answers on your free key, never a paid one.${L.reason ? ` Last check: ${L.reason}` : ""}`, "gemini");
+			modelPicker("geminiModel", "Model", !inVault ? "Formats your notes." : "Always tried first, for photos and text.", "gemini");
 			fallbacks("geminiFallbacks");
 		}
 		if (s.apiKey || s.groqKey) {
