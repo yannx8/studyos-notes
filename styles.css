@@ -19,11 +19,10 @@
 .sn-table-help { margin-top: 12px; font-size: 12px; color: var(--text-muted); max-width: calc(8 * var(--sn-cell) + 7 * 4px); }
 
 /* ---- bar over a selection: dark, whatever the editor's tooltip colours ---- */
-.cm-tooltip:has(> .sn-bar) { border: none !important; background: transparent !important; box-shadow: none !important; }
-.sn-bar { display: flex; align-items: center; gap: 2px; max-width: min(calc(100vw - 16px), 520px); padding: 3px; margin-bottom: 6px; overflow-x: auto; border-radius: 10px; background: var(--los-bg-3, var(--background-secondary-alt)) !important; border: 1px solid var(--los-hairline-strong, var(--background-modifier-border-hover)); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); scrollbar-width: none; }
+.cm-tooltip.sn-bar { display: flex; align-items: center; gap: 2px; max-width: min(calc(100vw - 16px), 520px); padding: 3px; margin-bottom: 6px; overflow-x: auto; border-radius: 10px; background: var(--los-bg-3, var(--background-secondary-alt)); border: 1px solid var(--los-hairline-strong, var(--background-modifier-border-hover)); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
 .sn-bar::-webkit-scrollbar { display: none; }
-.sn-bar button { flex: 0 0 40px; height: 40px; width: 40px; padding: 0; border-radius: 7px; background: transparent !important; box-shadow: none !important; color: var(--los-text-2, var(--text-muted)) !important; touch-action: manipulation; transition: background-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out; }
-@media (hover: hover) { .sn-bar button:hover { background: var(--los-fill-2, var(--background-modifier-active-hover)) !important; color: var(--los-text-1, var(--text-normal)) !important; } }
+.cm-tooltip.sn-bar button { flex: 0 0 40px; height: 40px; width: 40px; padding: 0; border-radius: 7px; background: transparent; box-shadow: none; color: var(--los-text-2, var(--text-muted)); touch-action: manipulation; transition: background-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out; }
+@media (hover: hover) { .cm-tooltip.sn-bar button:hover { background: var(--los-fill-2, var(--background-modifier-active-hover)); color: var(--los-text-1, var(--text-normal)); } }
 .sn-bar button:not(:disabled):active { transform: scale(0.96); }
 .sn-bar button:focus-visible, .sn-table-bar button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .sn-bar svg { width: 16px; height: 16px; }
@@ -95,7 +94,8 @@ body.theme-dark { --text-highlight-bg: color-mix(in srgb, var(--p-white) 22%, tr
 .sos-qs-glass { display: grid; place-items: center; color: var(--los-text-3, var(--text-muted)); }
 .sos-qs-bar input { flex: 1; height: 36px; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--los-text-1, var(--text-normal)); font: 500 17px var(--los-font, var(--font-interface)); }
 .sos-qs-bar input:focus { box-shadow: none; }
-.sos-qs-chips { display: flex; gap: 6px; padding: 10px 18px; overflow-x: auto; scrollbar-width: none; }
+.sos-qs-chips { display: flex; gap: 6px; padding: 10px 18px; overflow-x: auto; }
+.sos-qs-chips::-webkit-scrollbar { display: none; }
 .sos-qs-chip { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--los-r-capsule, 999px); background: var(--los-fill-1, var(--background-modifier-hover)); box-shadow: none; color: var(--los-text-2, var(--text-muted)); font: 500 12.5px var(--los-font, var(--font-interface)); cursor: pointer; }
 .sos-qs-chip.is-on { background: var(--los-accent, var(--interactive-accent)); color: var(--los-on-accent, var(--text-on-accent)); }
 .sos-qs-chip:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
