@@ -8,3 +8,8 @@ class Photos {
 	capture() { new Notice("Photos → notes is part of the StudyOS vault."); }
 	reviewNext() { this.capture(); }
 }
+
+// Where the store build tells about the paid vault (settings, and Quick search outside a StudyOS vault). A static link:
+// nothing is loaded from the internet, and nothing pops up. The vault build does not have this file, so shows none of it.
+const CORE_URL = "https://github.com/yannx8/studyos-notes#studyos-core";
+const FEEDBACK_URL = "https://github.com/yannx8/studyos-notes#feedback";
