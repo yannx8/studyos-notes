@@ -31,6 +31,7 @@ Made by a student, for students (maths, engineering, computer science, any cours
 - **Numbered headings** (class notes): `##` + space starts a part (I.), `###` a section (1.), `####` a subsection (1.1). Four numbering styles. Lettered lists: `a)` then Enter gives `b)`.
 - **Writing help** (class notes): word completion in grey, next-word prediction and obvious typo fixes, learned from your own notes, offline, in any language. Each part can be turned off.
 - **Format note** (class notes, needs your own Gemini or Groq key): tidies a messy lecture note. Leave a line like `@ai add a comparison table` to steer it.
+- **Move dropped files** (computer only, on by default): a file you drop or paste into Obsidian from your computer is copied into the vault, then the original goes to the Recycle Bin. Turn it off in the plugin settings to keep the original.
 
 ## Commands
 
