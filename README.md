@@ -2,7 +2,7 @@
 
 **Take lecture notes as fast as the teacher talks.** Type `/` for a definition, theorem or exercise block. Type `\sigma` for σ. Hit `##` and the headings number themselves. Tables grow as you write.
 
-![StudyOS Notes: numbered headings, the / menu, symbols by name, arrows as you type](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/demo.gif)
+![StudyOS Notes in Obsidian: a numbered heading, the / menu, symbols by name, arrows and powers as you type](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/demo.gif)
 
 Made by a student, for students (maths, engineering, computer science, any course heavy on formulas and structure). Works on desktop and mobile. Everything stays plain Markdown, so your notes are yours.
 
@@ -24,7 +24,7 @@ Made by a student, for students (maths, engineering, computer science, any cours
 
 ### Write faster
 - **`/` menu of study blocks.** Part, Section, Definition, Example, Important, Exam tip, Exercise (numbered), Solution (folded), Theorem, Method, Summary, Self-test, Table, Formula, lists, Code, Drawing (Excalidraw), Mind map (canvas), Divider. A few letters filter it: `/def`, `/ex`, `/tab`.
-- **About 260 symbols by name.** `\sigma` σ, `\in` ∈, `\to` →. Greek, arrows, logic, sets, relations, operators, fractions, units. `\` alone lists the symbols already in your note, then your recent ones.
+- **About 280 symbols by name.** `\sigma` σ, `\in` ∈, `\to` →. Greek, arrows, logic, sets, relations, operators, fractions, units. `\` alone lists the symbols already in your note, then your recent ones.
 - **Signs as you type.** `->` becomes →, `=>` ⇒, `<=` ≤, `>=` ≥, `!=` ≠, `x^2` x², `q_0` q₀, `x^{n+1}` xⁿ⁺¹. Ctrl+Z gives back what you typed.
 - **Tables you can grow.** `/table` picks the size on a grid. Hover a table for a bar to add or delete rows and columns.
 - **Formatting bar** over any selection: bold, highlight, italic, strike, code, superscript, subscript, math, and braces with a label on formulas.
@@ -41,10 +41,10 @@ Highlight selection, insert a table, add or delete a row or column, renumber hea
 
 | | |
 | --- | --- |
-| ![Numbered heading](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-1-numbered-heading.png) | ![The / menu](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-2-slash-menu.png) |
-| `##` + Space: a numbered part | `/def`: the blocks menu |
-| ![Symbols by name](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-3-symbols.png) | ![A finished note](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-4-finished-note.png) |
-| `\Sigma`: Σ and its neighbours | A finished note |
+| ![The / menu](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-1-slash-menu.png) | ![Symbols by name](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-2-symbols.png) |
+| `/`: the blocks menu | `\in`: symbols by name |
+| ![A finished lecture note](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-3-finished-note.png) | ![Quick search](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/shot-4-quick-search.png) |
+| A finished lecture note | Quick search (Ctrl+Shift+K) |
 
 ## Privacy and network use
 
@@ -77,4 +77,4 @@ Source available under the [PolyForm Noncommercial License 1.0.0](LICENSE): free
 
 ## Build
 
-`npm run build` writes the store `main.js` from `notes.src.js`, `photos.src.js`, `photos.store.js`, `sync.src.js`, `search.src.js` and `symbols.js` (no dependencies). `npm run build:vault` writes the full StudyOS vault build (Photos → notes, Hivi bridge, timetable import) to `dist-vault/main.js`.
+`npm run build` writes the store `main.js` from `notes.src.js`, `photos.src.js`, `photos.store.js`, `sync.src.js`, `search.src.js` and `symbols.js` (no dependencies). `npm run build:vault` writes the full StudyOS vault build (Photos → notes, timetable import) to `dist-vault/main.js`.
