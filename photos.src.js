@@ -184,6 +184,7 @@ async function mergeNew(s, noteText, markdown) {
 	return { markdown: String(r.markdown || ""), already: !!r.already || !String(r.markdown || "").trim() };
 }
 
+// @vault-start
 async function callClaude(s, images, context) {
 	const model = s.photoModel || "claude-opus-5-5";
 	const fallback = model === "claude-opus-5-5" || model === "claude-sonnet-5-5";
@@ -205,6 +206,8 @@ async function callClaude(s, images, context) {
 	return JSON.parse(block.text);
 }
 
+// @vault-end
+
 async function callAi(s, images, context) {
 	const { text } = await askAi(s, {
 		systemInstruction: { parts: [{ text: `${systemPrompt()}\n\nAnswer with JSON only, of this shape: ${JSON.stringify(RESULT_SCHEMA)}` }] },
@@ -219,7 +222,7 @@ async function callAi(s, images, context) {
  * it moves on to the fallback models in order. A fallback that does not exist or refuses the request is skipped too.
  * Returns { text, model } so the caller can say which model answered.
  */
-/** The main Gemini model: the one chosen, or with Latest (auto) the one Hivi found today (Gemini 4 Hydrogen until then). */
+/** The main Gemini model: the one chosen, or with Latest (auto) the one found today (Gemini 4 Hydrogen until then). */
 const geminiMain = (s) => (s.geminiModel === "auto" ? (s.geminiLatest && s.geminiLatest.model) || "gemini-4-hydrogen" : s.geminiModel || DEFAULTS.geminiModel);
 
 async function gemini(s, body, effort) {
@@ -302,8 +305,8 @@ async function groq(s, body, effort) {
 	throw Object.assign(new Error(`all models busy (${err.message})`), { final: false });
 }
 
-// AI per task, same rules as Hivi (telegram-inbox.js): chat goes to Groq first, photos/files and long writing to
-// Gemini first; each falls back to the other provider. The routes live in these settings (aiRoutes), shared with Hivi.
+// AI per task: chat goes to Groq first, photos/files and long writing to
+// Gemini first; each falls back to the other provider. The routes live in these settings (aiRoutes).
 const AI_AUTO = { chat: ["groq", "gemini"], files: ["gemini", "groq"], writing: ["gemini", "groq"] };
 function aiOrder(s, task) {
 	const pick = (s.aiRoutes || {})[task] || "auto";
@@ -331,7 +334,7 @@ async function askAi(s, body, effort, task) {
 	}
 	throw err;
 }
-/** A provider's key ("gemini" by default; Claude and Gemini share apiKey, Groq has its own). */
+/** A provider's key (Gemini unless said otherwise). */
 const keyOf = (s, provider) => (provider === "groq" ? s.groqKey : provider === "gemini" ? s.apiKey : s.apiKey || s.groqKey);
 /** True when some provider can do text work (Format note, scanned timetables). */
 const aiReady = (s) => !!(s.apiKey || s.groqKey);
@@ -371,8 +374,10 @@ async function testReader(s, provider = s.provider) {
 		if (r.status !== 200) throw httpError(r);
 		return;
 	}
+	// @vault-start
 	const r = await requestUrl({ url: "https://api.anthropic.com/v1/messages", method: "POST", headers: { "content-type": "application/json", "x-api-key": s.apiKey, "anthropic-version": "2026-10-21" }, body: JSON.stringify({ model: s.photoModel, max_tokens: 16, output_config: { effort: "low" }, messages: [{ role: "user", content: "Say OK." }] }), throw: false });
 	if (r.status !== 200) throw httpError(r);
+	// @vault-end
 }
 
 // @vault-start
@@ -612,7 +617,7 @@ class Photos {
 			md = md.replace(/\[\[SKETCH \d+\]\]/g, "> [!note] Sketch: see the page photo");
 			const pageLink = names.length ? `\n\n*From the notebook: ${names.map((n, i) => `[[${n}|page${names.length > 1 ? ` ${i + 1}` : ""}]]`).join(", ")}*` : "";
 			const block = `${cleanMarkdown(md, ch.heading)}${pageLink}\n\n${sourceBlock(names)}`;
-			// A copy before the change, for "undo" (Hivi or the board) within the next 10 minutes.
+			// A copy before the change, for "undo" (from the board) within the next 10 minutes.
 			const ts = Date.now();
 			const copy = `${UNDO}/${ts}-${file.basename}.md`;
 			await writeJson(this.app, `${UNDO}/.keep`, {});
@@ -632,8 +637,6 @@ class Photos {
 		const pages = await readJson(this.app, PAGES, {});
 		for (const h of job.hashes || []) pages[h] = { at: Date.now(), notes: placed.map((p) => p.note) };
 		await writeJson(this.app, PAGES, pages);
-		// What Hivi tells the student on Telegram (he edits his "Je regarde ta photo…" message with it).
-		await writeJson(this.app, `${DONE}/${job.id}.json`, { summary: (job.result && job.result.summary) || "", placed, already, source: job.source || "" });
 		await this.drop(job);
 		if (first && !auto) {
 			const leaf = this.app.workspace.getLeaf(false);
