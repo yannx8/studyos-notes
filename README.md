@@ -22,7 +22,7 @@ Made by a student, for students (maths, engineering, computer science, any cours
 
 ### Write faster
 - **`/` menu of study blocks.** Part, Section, Definition, Example, Important, Exam tip, Exercise (numbered), Solution (folded), Theorem, Method, Summary, Self-test, Table, Formula, lists, Code, Drawing (Excalidraw), Mind map (canvas), Divider. A few letters filter it: `/def`, `/ex`, `/tab`.
-- **About 280 symbols by name.** `\sigma` σ, `\in` ∈, `\to` →. Greek, arrows, logic, sets, relations, operators, fractions, units. `\` alone lists the symbols already in your note, then your recent ones.
+- **About 260 symbols by name.** `\sigma` σ, `\in` ∈, `\to` →. Greek, arrows, logic, sets, relations, operators, fractions, units. `\` alone lists the symbols already in your note, then your recent ones.
 - **Signs as you type.** `->` becomes →, `=>` ⇒, `<=` ≤, `>=` ≥, `!=` ≠, `x^2` x², `q_0` q₀, `x^{n+1}` xⁿ⁺¹. Ctrl+Z gives back what you typed.
 - **Tables you can grow.** `/table` picks the size on a grid. Hover a table for a bar to add or delete rows and columns.
 - **Formatting bar** over any selection: bold, highlight, italic, strike, code, superscript, subscript, math, and braces with a label on formulas.
@@ -50,6 +50,8 @@ Typing features, symbols, tables and writing help run on your device and send no
 
 ## StudyOS Core
 
+**It is not on sale yet.** [Join the waiting list](https://tally.so/r/BEBA9A) (a form on Tally) if you want it. The planned price is $10, paid once, with no subscription and no account. So far it has been tested on Linux only, and it is made for a computer, not a phone.
+
 StudyOS Core is a ready-made Obsidian vault for university students, built around these note tools. You pick your language and field of study, then you have:
 
 - your week and classes, assignments and exams in one place, and a study timer;
@@ -57,9 +59,7 @@ StudyOS Core is a ready-made Obsidian vault for university students, built aroun
 - the mark you need on the exam, with several grading scales (no GPA or letter grades);
 - optional AI photo reading with your own Gemini or Groq key (18 and over).
 
-**It is not on sale yet.** The planned price is $10, paid once, with no subscription and no account. So far it has been tested on Linux only, and it is made for a computer, not a phone.
-
-This plugin is free and works on its own in any vault. It mentions StudyOS Core in two places: its settings, and the bottom of Quick search in vaults that are not StudyOS. That mention is a fixed line with a link: nothing is loaded from the internet, nothing pops up, and nothing is shown while you write.
+This plugin is free and works on its own in any vault. It mentions StudyOS Core in two places: its settings, and the bottom of Quick search in vaults that are not StudyOS. That mention is a fixed line with a link (in settings, also a button that opens the waiting list form on tally.so in your browser): nothing is loaded from the internet, nothing pops up, and nothing is shown while you write.
 
 ## Feedback
 
