@@ -2034,6 +2034,12 @@ class Settings extends PluginSettingTab {
 		if (s.apiKey || s.groqKey) {
 			effort("formatEffort", "Format effort", "How long the model thinks when formatting a note.");
 		}
+		if (typeof CORE_URL === "string") {
+			new Setting(el).setName("Give feedback").setDesc("Tell me what gets in your way or what is missing. Opens the page that says how; nothing is sent from the plugin.")
+				.addButton((b) => b.setButtonText("Give feedback").onClick(() => window.open(FEEDBACK_URL)));
+			new Setting(el).setName("StudyOS Core").setDesc("A ready-made study vault built around these tools: timetable, assignments and exams, spaced revision. Not on sale yet; planned at $10, one time. This plugin stays free.")
+				.addButton((b) => b.setButtonText("Read more").onClick(() => window.open(CORE_URL)));
+		}
 	}
 }
 
@@ -2426,6 +2432,11 @@ class Photos {
 	reviewNext() { this.capture(); }
 }
 
+// Where the store build tells about the paid vault (settings, and Quick search outside a StudyOS vault). A static link:
+// nothing is loaded from the internet, and nothing pops up. The vault build does not have this file, so shows none of it.
+const CORE_URL = "https://github.com/yannx8/studyos-notes#studyos-core";
+const FEEDBACK_URL = "https://github.com/yannx8/studyos-notes#feedback";
+
 // ---------- phone ↔ PC (Syncthing): no lost notes, no duplicate lectures ----------
 // 1. A note edited on both devices before they synced: Syncthing keeps one version and saves the other as
 //    "<name>.sync-conflict-YYYYMMDD-HHMMSS-DEVICE.md". Both are merged back into the note; the copy goes to the trash.
@@ -2638,6 +2649,11 @@ class QuickSearch extends QS.Modal {
 		this.preview = body.createDiv("sos-qs-preview");
 		const foot = root.createDiv("sos-qs-foot");
 		foot.setText("↑↓ move · Enter open · Ctrl+Enter new tab · Tab next filter · Esc close");
+		// Outside a StudyOS vault: one line under the results about where courses and exams come ready-made.
+		if (typeof CORE_URL === "string" && !this.app.vault.getAbstractFileByPath("02 Academics")) {
+			const more = root.createDiv({ cls: "sos-qs-more", text: "Courses, exams and assignments come ready-made in StudyOS Core (not on sale yet). " });
+			more.createEl("a", { text: "About StudyOS Core", href: CORE_URL });
+		}
 		this.drawChips();
 		this.input.addEventListener("input", () => { this.sel = 0; this.run(); });
 		this.input.addEventListener("keydown", (ev) => this.key(ev));
