@@ -59,13 +59,16 @@ StudyOS Core is a ready-made Obsidian vault for university students, built aroun
 - the mark you need on the exam, with several grading scales (no GPA or letter grades);
 - optional AI photo reading with your own Gemini or Groq key (18 and over).
 
-Two screens of StudyOS Core (the separate paid vault, not this plugin; courses and names are invented):
+Three screens of StudyOS Core (the separate paid vault, not this plugin; courses and names are invented):
 
 ![StudyOS Core home page: the class in progress, today's schedule and what to do](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/core-home.png)
 Open it in the morning: today's classes, what is due and what to review, on one page. <sub>Background photo: "[Under the giant's gaze](https://www.eso.org/public/images/potw2540a/)", Y. Villalon/ESO, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cropped, resized and darkened.</sub>
 
 ![StudyOS Core lecture note: a definition, a property, a method and an exercise, each in its own box](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/core-lecture-note.png)
 Your notes sit in the right course, with definitions, methods and exercises set apart so you can find them again.
+
+![StudyOS Core recall screen: a question from a lecture, a written answer, cues from the note](https://raw.githubusercontent.com/yannx8/studyos-notes/main/docs/core-recall.png)
+Test yourself instead of rereading: each lecture comes back as a question you wrote, with your notes as cues to check against.
 
 This plugin is free and works on its own in any vault. It mentions StudyOS Core in two places: its settings, and the bottom of Quick search in vaults that are not StudyOS. That mention is a fixed line with a link (in settings, also a button that opens the waiting list form on tally.so in your browser): nothing is loaded from the internet, nothing pops up, and nothing is shown while you write.
 
