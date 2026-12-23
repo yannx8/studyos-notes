@@ -1846,6 +1846,8 @@ class Settings extends PluginSettingTab {
 		const el = this.containerEl;
 		el.empty();
 		const s = this.plugin.settings;
+		// The store build (it has CORE_URL) has no Hivi, photos or voice notes: their settings are for the vault build only.
+		const inVault = typeof CORE_URL !== "string";
 		const toggle = (key, name, desc) => new Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }));
 		toggle("numbering", "Numbered headings", "## + space starts a numbered part, ### a section, #### a subsection…; the numbers stay in order.");
 		new Setting(el).setName("Numbering style").setDesc("Parts · sections · subsections · sub-subsections. Changing it renumbers the note you are in.")
@@ -1870,7 +1872,7 @@ class Settings extends PluginSettingTab {
 		toggle("phrases", "Predict next words", "After a space, the words that usually follow in your notes (\"Domain Name System\"). Off: only the word you are typing.");
 		new Setting(el).setName("How often to suggest").setDesc("Fewer: only when it is almost sure (right about 7 times in 10). More: suggests sooner, wrong more often.")
 			.addDropdown((d) => d.addOptions({ fewer: "Fewer, surer", balanced: "Balanced", more: "More" }).setValue(s.sensitivity).onChange(async (v) => { s.sensitivity = v; await this.plugin.save(); }));
-		toggle("courseWords", "Learn from the course's notes", "Use every note of the course and Hivi's notes on it, not only the note you are in.");
+		toggle("courseWords", "Learn from the course's notes", inVault ? "Use every note of the course and Hivi's notes on it, not only the note you are in." : "Use every note of the course, not only the note you are in.");
 		toggle("autocorrect", "Fix obvious typos", "On a computer, after a space: a word one letter off from the only likely word (\"protocl\" → \"protocol\"). Words you use in your notes are never touched. Backspace right after gives your word back and keeps it. Languages: Settings › Editor › spellcheck. On a phone the keyboard does this.");
 		new Setting(el).setName("Forget what writing help learned").setDesc("Words you refused or kept come back to normal; course words are read again from the notes.")
 			.addButton((b) => b.setButtonText("Forget").onClick(() => { this.plugin.forgetWriting(); new Notice("Writing help starts over."); }));
@@ -1900,14 +1902,14 @@ class Settings extends PluginSettingTab {
 			}));
 			if ((st[provider] || {}).bad) set.descEl.addClass("mod-warning");
 		};
-		keyRow("groqKey", "Groq key", "console.groq.com › API Keys. Fast: chat, actions, voice notes, text files.", "groq");
-		keyRow("apiKey", "Gemini key", "aistudio.google.com › Get API key. Reads photos, scans and long documents best.", "gemini");
+		keyRow("groqKey", "Groq key", inVault ? "console.groq.com › API Keys. Fast: chat, actions, voice notes, text files." : "console.groq.com › API Keys. Used by Format note.", "groq");
+		keyRow("apiKey", "Gemini key", inVault ? "aistudio.google.com › Get API key. Reads photos, scans and long documents best." : "aistudio.google.com › Get API key. Used by Format note.", "gemini");
 		// Older versions stored the keys in the synced settings file. They now stay on each device; this removes the
 		// synced copy once every device has opened Obsidian (each keeps its own then).
-		if (!s.keysDeviceOnly) new Setting(el).setName("Keep the keys on each device only")
+		if (!s.keysDeviceOnly && (s.apiKey || s.groqKey)) new Setting(el).setName("Keep the keys on each device only")
 			.setDesc("Your keys are still in the settings file that syncs to your other devices. Open Obsidian once on each device first, then press this: each device keeps its own copy, and the synced file no longer holds them.")
 			.addButton((b) => b.setButtonText("Keep on devices only").onClick(async () => { s.keysDeviceOnly = true; await this.plugin.save(); new Notice("Keys kept on this device only. The synced settings no longer hold them."); this.display(); }));
-		if (!s.apiKey !== !s.groqKey) new Setting(el).setDesc(s.apiKey ? "Only Gemini: everything goes there, and nothing takes over when its daily quota runs out. A Groq key (free) adds speed and a fallback." : "Only Groq: scanned PDFs can't be read (send photos of the pages), and nothing takes over at its rate limit. A Gemini key (free) adds both.");
+		if (!s.apiKey !== !s.groqKey) new Setting(el).setDesc(!inVault ? (s.apiKey ? "A Groq key too gives Format note a second choice when Gemini's daily quota runs out." : "A Gemini key too gives Format note a second choice when Groq reaches its limit.") : s.apiKey ? "Only Gemini: everything goes there, and nothing takes over when its daily quota runs out. A Groq key (free) adds speed and a fallback." : "Only Groq: scanned PDFs can't be read (send photos of the pages), and nothing takes over at its rate limit. A Gemini key (free) adds both.");
 		const route = (task, name, desc) => new Setting(el).setName(name).setDesc(desc).addDropdown((d) => {
 			d.addOption("auto", "Auto (recommended)").addOption("groq", "Groq first").addOption("gemini", "Gemini first");
 			d.setValue((s.aiRoutes || {})[task] || "auto").onChange(async (v) => {
@@ -1916,10 +1918,10 @@ class Settings extends PluginSettingTab {
 				await this.plugin.save();
 			});
 		});
-		route("chat", "Chat and actions", "Hivi's answers and the things you ask him to do. Auto: Groq, then Gemini.");
-		route("files", "Photos and files", "Notebook pages, photos, PDFs, scanned timetables, syllabus. Auto: Gemini, then Groq.");
-		route("writing", "Long writing", "Format note, long explanations. Auto: Gemini, then Groq.");
-		route("voice", "Voice notes", "Hivi on Telegram. Auto: Groq Whisper, then Gemini.");
+		if (inVault) route("chat", "Chat and actions", "Hivi's answers and the things you ask him to do. Auto: Groq, then Gemini.");
+		if (inVault) route("files", "Photos and files", "Notebook pages, photos, PDFs, scanned timetables, syllabus. Auto: Gemini, then Groq.");
+		route("writing", inVault ? "Long writing" : "Which AI first", inVault ? "Format note, long explanations. Auto: Gemini, then Groq." : "For Format note. Auto: Gemini, then Groq.");
+		if (inVault) route("voice", "Voice notes", "Hivi on Telegram. Auto: Groq Whisper, then Gemini.");
 		if (st.last) new Setting(el).setDesc(`Last answer: ${st.last.provider === "groq" ? "Groq" : "Gemini"} for ${st.last.task}, ${when(st.last.at)}.`);
 
 		// A dropdown of the models a key can use, loaded from the provider; the saved choice stays even if it isn't listed.
@@ -1930,7 +1932,7 @@ class Settings extends PluginSettingTab {
 				if (!keyOf(s, provider)) return set.setDesc(`${desc} Add the key to load the list of models.`);
 				listModels(s, provider).then((list) => {
 					d.selectEl.empty();
-					if (provider === "gemini") { const L = s.geminiLatest || {}; d.addOption("auto", `Latest (auto)${L.model ? `: ${L.model}` : ""}`); }
+					if (provider === "gemini" && (inVault || s[key] === "auto")) { const L = s.geminiLatest || {}; d.addOption("auto", `Latest (auto)${L.model ? `: ${L.model}` : ""}`); }
 					for (const m of list) d.addOption(m.id, m.label);
 					if (s[key] !== "auto" && !list.some((m) => m.id === s[key])) d.addOption(s[key], `${s[key]} (not offered to this key)`);
 					d.setValue(s[key]);
@@ -1942,13 +1944,13 @@ class Settings extends PluginSettingTab {
 			.addText((t) => { t.inputEl.style.width = "22em"; t.setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }); });
 		if (s.groqKey) {
 			new Setting(el).setName("Groq models").setHeading();
-			modelPicker("groqModel", "Text model", "Answers, actions, formatting. GPT-OSS 120B is a strong default.", "groq");
+			modelPicker("groqModel", "Text model", inVault ? "Answers, actions, formatting. GPT-OSS 120B is a strong default." : "Formats your notes. GPT-OSS 120B is a strong default.", "groq");
 			fallbacks("groqFallbacks");
 		}
 		if (s.apiKey) {
 			new Setting(el).setName("Gemini models").setHeading();
 			const L = s.geminiLatest || {};
-			modelPicker("geminiModel", "Model", `Always tried first, for photos and text. Latest (auto): Hivi checks once a day which newest model answers on your free key, never a paid one.${L.reason ? ` Last check: ${L.reason}` : ""}`, "gemini");
+			modelPicker("geminiModel", "Model", !inVault ? "Formats your notes." : `Always tried first, for photos and text. Latest (auto): Hivi checks once a day which newest model answers on your free key, never a paid one.${L.reason ? ` Last check: ${L.reason}` : ""}`, "gemini");
 			fallbacks("geminiFallbacks");
 		}
 		if (s.apiKey || s.groqKey) {
