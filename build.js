@@ -11,7 +11,7 @@ const strip = (src) => {
 };
 const words = `const WORD_LISTS = ${JSON.stringify({ en: read("words/en.txt"), fr: read("words/fr.txt") })};`;
 const sym = read("symbols.js").replace("module.exports =", "const SYMBOLS =");
-const parts = [strip(read("notes.src.js")), strip(read("photos.src.js")), vault ? "" : read("photos.store.js"), strip(read("sync.src.js")), strip(read("search.src.js"))];
+const parts = [strip(read("notes.src.js")), strip(read("photos.src.js")), vault ? "" : read("photos.store.js"), vault ? strip(read("sync.src.js")) : "", strip(read("search.src.js"))];
 const out = vault ? `${__dirname}/dist-vault` : __dirname;
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(`${out}/main.js`, `// Built from symbols.js + notes.src.js + photos.src.js + sync.src.js + search.src.js (run: node build.js${vault ? " --vault" : ""})\n${words}\n${sym}\n${parts.join("\n")}`);

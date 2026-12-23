@@ -96,7 +96,7 @@ const splitSecrets = (settings, dataOnDisk) => {
 	}
 	return { data, local };
 };
-const DEFAULTS = { moveDropped: true, arrows: true, scripts: true, numbering: true, shortcuts: true, fixes: true, ghost: true, phrases: true, sensitivity: "more", courseWords: true, autocorrect: true, toolbar: true, style: "roman-decimal", provider: "claude", apiKey: "", photoModel: "claude-opus-5-5", geminiModel: "gemini-4-hydrogen", geminiFallbacks: "gemini-3.8-flash, gemini-flash-latest", formatEffort: "high", photoEffort: "low", groqKey: "", groqModel: "openai/gpt-oss-120b", groqVisionModel: "qwen/qwen3.8-27b", groqFallbacks: "openai/gpt-oss-20b" };
+const DEFAULTS = { trashDropped: false, arrows: true, scripts: true, numbering: true, shortcuts: true, fixes: true, ghost: true, phrases: true, sensitivity: "more", courseWords: true, autocorrect: true, toolbar: true, style: "roman-decimal", provider: "claude", apiKey: "", photoModel: "claude-opus-5-5", geminiModel: "gemini-4-hydrogen", geminiFallbacks: "gemini-3.8-flash, gemini-flash-latest", formatEffort: "high", photoEffort: "low", groqKey: "", groqModel: "openai/gpt-oss-120b", groqVisionModel: "qwen/qwen3.8-27b", groqFallbacks: "openai/gpt-oss-20b" };
 
 // ---------- helpers ----------
 
@@ -1585,7 +1585,7 @@ module.exports = class StudyOSNotes extends Plugin {
 	 * is said once and kept.
 	 */
 	moveOriginals(dt) {
-		if (this.settings.moveDropped === false || !dt || !dt.files || !dt.files.length) return;
+		if (this.settings.trashDropped !== true || !dt || !dt.files || !dt.files.length) return;
 		let electron;
 		try { electron = require("electron"); } catch (e) { return; }
 		const base = String(this.app.vault.adapter.basePath || "");
@@ -1685,23 +1685,13 @@ module.exports = class StudyOSNotes extends Plugin {
 		// Photos → notes: camera / import, an offline queue read when online, a review before inserting.
 		this.photos = new Photos(this);
 		this.addCommand({ id: "quick-search", name: "Quick search: courses, lectures, TD, TP, exams, assignments", icon: "search", hotkeys: [{ modifiers: ["Mod", "Shift"], key: "K" }], callback: () => new QuickSearch(this.app).open() });
-		// Phone ↔ PC: conflict copies merged as Syncthing drops them, duplicate lectures merged, numbers kept unique.
-		this.sync = new SyncGuard(this);
 		this.app.workspace.onLayoutReady(() => {
 			this.photos.process();
 			if (this.settings.autocorrect || this.settings.ghost) this.lexicon();
-			// The vault opens on the boards or the note, not on the side panels (they open from the ribbon or Ctrl+\\).
-			if (!this.app.isMobile) { const ws = this.app.workspace; if (ws.leftSplit) ws.leftSplit.collapse(); if (ws.rightSplit) ws.rightSplit.collapse(); }
 			this.photos.loadCore().then((core) => {
 				const w = window.__studyos;
 				if (core && w && window.__studyosCmds !== w.key && core.registerCommands(this.app)) window.__studyosCmds = w.key;
 			}).catch((e) => console.error("[StudyOS Notes] StudyOS commands", e));
-			this.sync.scan().catch((e) => console.error("[StudyOS Notes] sync", e));
-			let later = 0;
-			this.registerEvent(this.app.vault.on("create", (f) => {
-				if (CONFLICT.test(f.path)) setTimeout(() => this.sync.conflict(f), 2000);
-				else if (/\/Lectures\//.test(f.path)) { clearTimeout(later); later = setTimeout(() => this.sync.lectures(), 8000); }
-			}));
 		});
 		this.registerDomEvent(window, "online", () => this.photos.process());
 		this.registerInterval(window.setInterval(() => this.photos.process(), 5 * 60 * 1000));
@@ -1718,20 +1708,6 @@ module.exports = class StudyOSNotes extends Plugin {
 	}
 	/** Hivi writes routes and models into data.json, and keys into secrets.local.json: picked up without a restart. */
 	async onExternalSettingsChange() { await this.loadSettings(); }
-	/** Attach: the file picker; photos are made lighter and go to the course's Photos folder, at the cursor. */
-	async attach() {
-		const file = this.app.workspace.getActiveFile();
-		const core = await this.photos.loadCore();
-		if (!core || !file) return new Notice("Open a note first.");
-		return core.runEndpoint(this.app, "attach", { file });
-	}
-	/** "/Class now": a dated class in the open lecture, from the timetable when it lists one, else at the current time. */
-	async classNow() {
-		const file = this.app.workspace.getActiveFile();
-		const core = await this.photos.loadCore();
-		if (!core || !file) return new Notice("Open a lecture first.");
-		return core.runEndpoint(this.app, "classHere", { file });
-	}
 	/** Numbered headings only in class notes (lectures, anything under 02 Academics/Courses except the course pages). */
 	isCourseNote(state) {
 		const info = state.field(editorInfoField, false);
@@ -1859,7 +1835,7 @@ class Settings extends PluginSettingTab {
 					if (ed) renumberEditor(ed);
 				});
 			});
-		toggle("moveDropped", "Move dropped files", "A file dropped or pasted from your computer lives in the vault only: once it is copied in, the original goes to the Recycle Bin.");
+		toggle("trashDropped", "Move dropped files", "Off by default. When on, a file you drop or paste from your computer is copied into the vault, then the original goes to the Recycle Bin.");
 		toggle("arrows", "Arrows and signs", "-> → · => ⇒ · <-> ↔ · <=> ⇔ · <= ≤ · >= ≥ · != ≠ (Ctrl+Z gives the text back).");
 		toggle("scripts", "Powers and indices", "x^2 → x² · q_0 → q₀ · x^{n+1} → xⁿ⁺¹ · e^{word} → e<sup>word</sup>");
 		toggle("toolbar", "Bar over a selection", "Bold, highlight, italic, strike, code.");
@@ -2358,168 +2334,6 @@ class Photos {
 // nothing is loaded from the internet, and nothing pops up. The vault build does not have this file, so shows none of it.
 const CORE_URL = "https://github.com/yannx8/studyos-notes#studyos-core";
 const FEEDBACK_URL = "https://github.com/yannx8/studyos-notes#feedback";
-
-// ---------- phone ↔ PC (Syncthing): no lost notes, no duplicate lectures ----------
-// 1. A note edited on both devices before they synced: Syncthing keeps one version and saves the other as
-//    "<name>.sync-conflict-YYYYMMDD-HHMMSS-DEVICE.md". Both are merged back into the note; the copy goes to the trash.
-// 2. Two lectures made for the same class on two devices: merged into the first. Two lectures with one number: the
-//    newer one takes the next free number.
-
-const CONFLICT = /^(.*)\.sync-conflict-\d{8}-\d{6}-[A-Z0-9]{7}(\.[^.]+)?$/;
-
-const words = (l) => (String(l).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
-/** How much two lines are the same line, edited: shared words / all words. */
-function likeness(a, b) {
-	const A = new Set(words(a)), B = new Set(words(b));
-	if (A.size < 3 || B.size < 3) return 0;
-	let n = 0;
-	for (const w of A) if (B.has(w)) n++;
-	return n / (A.size + B.size - n);
-}
-
-/** Longest common subsequence of two line lists: pairs [i, j] in order. */
-function lcs(a, b) {
-	const n = a.length, m = b.length;
-	const t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
-	const out = [];
-	for (let i = 0, j = 0; i < n && j < m;) {
-		if (a[i] === b[j]) { out.push([i, j]); i++; j++; }
-		else if (t[i + 1][j] >= t[i][j + 1]) i++;
-		else j++;
-	}
-	return out;
-}
-
-/** Two versions of a body, older and newer, as one: what either side added is kept; a line changed on the newer
- * side replaces its older version; nothing written on either device is dropped. */
-function mergeLines(older, newer) {
-	const a = older.split("\n"), b = newer.split("\n");
-	const anchors = lcs(a, b).concat([[a.length, b.length]]);
-	const out = [];
-	let i = 0, j = 0;
-	for (const [ai, bj] of anchors) {
-		const onlyA = a.slice(i, ai), onlyB = b.slice(j, bj);
-		const replaced = new Set();
-		for (const lb of onlyB) {
-			let best = -1, score = 0.55;
-			onlyA.forEach((la, k) => { const s = likeness(la, lb); if (!replaced.has(k) && s >= score) { best = k; score = s; } });
-			if (best >= 0) replaced.add(best);
-		}
-		const keptA = onlyA.filter((_, k) => !replaced.has(k));
-		// Both devices added something here: one after the other, apart.
-		const gap = keptA.length && onlyB.length && keptA[keptA.length - 1].trim() && onlyB[0].trim() ? [""] : [];
-		out.push(...keptA, ...gap, ...onlyB);
-		if (ai < a.length) out.push(a[ai]);
-		i = ai + 1; j = bj + 1;
-	}
-	return out.join("\n").replace(/\n{3,}/g, "\n\n");
-}
-
-const splitFront = (text) => {
-	const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
-	return m ? { fm: m[1], body: text.slice(m[0].length) } : { fm: "", body: text };
-};
-
-/** Properties of both versions: lists joined (classes held), counters at their highest, the rest from the newer. */
-function mergeFront(older, newer, parse, dump) {
-	if (!older) return newer;
-	if (!newer) return older;
-	let A, B;
-	try { A = parse(older) || {}; B = parse(newer) || {}; } catch (e) { return newer; }
-	const out = Object.assign({}, A, B);
-	for (const k of Object.keys(A)) {
-		const x = A[k], y = B[k];
-		if (Array.isArray(x) || Array.isArray(y)) out[k] = [...new Set([].concat(x || [], y || []).map(String))].sort();
-		else if (typeof x === "number" && typeof y === "number") out[k] = Math.max(x, y);
-		else if (["last_date", "last_activity"].includes(k) && x && y) out[k] = String(x) > String(y) ? x : y;
-	}
-	return dump(out).trimEnd();
-}
-
-function mergeNotes(older, newer, parse, dump) {
-	const A = splitFront(older), B = splitFront(newer);
-	const fm = mergeFront(A.fm, B.fm, parse, dump);
-	const body = mergeLines(A.body.replace(/\s*$/, ""), B.body.replace(/\s*$/, ""));
-	return `${fm ? `---\n${fm}\n---\n` : ""}${body}\n`;
-}
-
-class SyncGuard {
-	constructor(plugin) { this.plugin = plugin; this.app = plugin.app; this.busy = new Set(); }
-
-	async log(line) {
-		const p = "00 System/Logs/Sync merges.md";
-		const a = this.app.vault.adapter;
-		const old = (await a.exists(p)) ? await a.read(p) : "# Sync merges\nWhat StudyOS Notes merged after phone and PC both changed something. The other version is in the trash.\n";
-		await a.write(p, `${old.replace(/\s*$/, "")}\n- ${window.moment().format("YYYY-MM-DD HH:mm")} · ${line}\n`);
-	}
-
-	/** A Syncthing conflict copy of a note: merged into the note, then trashed. */
-	async conflict(file) {
-		const m = CONFLICT.exec(file.path);
-		if (!m || file.extension !== "md" || this.busy.has(file.path)) return;
-		this.busy.add(file.path);
-		try {
-			const original = this.app.vault.getAbstractFileByPath(`${m[1]}${m[2] || ""}`);
-			if (!original) { await this.app.fileManager.renameFile(file, `${m[1]}${m[2] || ""}`); return; }
-			const copy = await this.app.vault.read(file);
-			let changed = false;
-			// The copy is the version that lost (the older one); the note holds the newer.
-			await this.app.vault.process(original, (text) => { const merged = mergeNotes(copy, text, parseYaml, stringifyYaml); changed = merged !== text; return merged; });
-			await this.app.vault.trash(file, false);
-			if (changed) {
-				new Notice(`Phone and PC had both changed "${original.basename}": merged into one note.`, 8000);
-				await this.log(`[[${original.path}|${original.basename}]]: two versions merged`);
-			}
-		} catch (e) {
-			console.error("[StudyOS Notes] merge", e);
-		} finally { this.busy.delete(file.path); }
-	}
-
-	/** A lecture made twice (one per device: same class, same number): one lecture. Same number for two topics: renumbered. */
-	async lectures() {
-		const core = this.plugin.photos && await this.plugin.photos.loadCore();
-		if (!core) return;
-		const fm = (f) => (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {};
-		for (const course of core.termCourses(this.app, core.activeTerm(this.app))) {
-			const list = core.courseLectures(this.app, course).slice().sort((x, y) => x.stat.ctime - y.stat.ctime);
-			for (let i = 0; i < list.length; i++) for (let k = i + 1; k < list.length; k++) {
-				const a = list[i], b = list[k];
-				if (!a || !b || a.deleted || b.deleted) continue;
-				const sa = [].concat(fm(a).sessions || []).map(String), sb = [].concat(fm(b).sessions || []).map(String);
-				if (Number(fm(a).number) === Number(fm(b).number) && sb.some((x) => sa.includes(x)) && Math.abs(b.stat.ctime - a.stat.ctime) < 36 * 3600e3) {
-					// Syncthing can delete or rename either file on disk while this runs: skip what is gone.
-					if (!(await this.app.vault.adapter.exists(a.path)) || !(await this.app.vault.adapter.exists(b.path))) continue;
-					const older = await this.app.vault.read(b);
-					await this.app.vault.process(a, (text) => mergeNotes(older.replace(/^(\s*---[\s\S]*?---\s*)?\n*# .*\n/, "$1"), text, parseYaml, stringifyYaml));
-					await this.app.vault.trash(b, false);
-					b.deleted = true;
-					new Notice(`"${b.basename}" and "${a.basename}" were made for the same class on two devices: merged into "${a.basename}".`, 10000);
-					await this.log(`[[${a.path}|${a.basename}]]: the copy "${b.basename}" made on the other device merged in`);
-				}
-			}
-			const seen = new Map();
-			for (const f of list.filter((x) => !x.deleted)) {
-				const n = Number(fm(f).number);
-				if (!n) continue;
-				if (!seen.has(n)) { seen.set(n, f); continue; }
-				const free = Math.max(...list.filter((x) => !x.deleted).map((x) => Number(fm(x).number) || 0)) + 1;
-				await this.app.fileManager.processFrontMatter(f, (x) => { x.number = free; });
-				await this.app.vault.process(f, (t) => t.replace(new RegExp(`^# ${n} · `, "m"), `# ${free} · `));
-				const name = f.basename.replace(/^\d+/, String(free).padStart(2, "0"));
-				if (name !== f.basename) await this.app.fileManager.renameFile(f, `${f.parent.path}/${name}.md`);
-				new Notice(`Two lectures had number ${n}: "${f.basename}" is now lecture ${free}.`, 8000);
-				await this.log(`[[${f.path}|${f.basename}]]: number ${n} was taken, now ${free}`);
-				seen.set(free, f);
-			}
-		}
-	}
-
-	async scan() {
-		for (const f of this.app.vault.getMarkdownFiles()) if (CONFLICT.test(f.path)) await this.conflict(f);
-		await this.lectures();
-	}
-}
 
 
 // ---------- quick search (Ctrl+Shift+K) ----------

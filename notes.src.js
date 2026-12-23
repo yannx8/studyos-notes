@@ -33,7 +33,7 @@ const splitSecrets = (settings, dataOnDisk) => {
 	}
 	return { data, local };
 };
-const DEFAULTS = { moveDropped: true, arrows: true, scripts: true, numbering: true, shortcuts: true, fixes: true, ghost: true, phrases: true, sensitivity: "more", courseWords: true, autocorrect: true, toolbar: true, style: "roman-decimal", provider: "claude", apiKey: "", photoModel: "claude-opus-5-5", geminiModel: "gemini-4-hydrogen", geminiFallbacks: "gemini-3.8-flash, gemini-flash-latest", formatEffort: "high", photoEffort: "low", groqKey: "", groqModel: "openai/gpt-oss-120b", groqVisionModel: "qwen/qwen3.8-27b", groqFallbacks: "openai/gpt-oss-20b" };
+const DEFAULTS = { trashDropped: false, arrows: true, scripts: true, numbering: true, shortcuts: true, fixes: true, ghost: true, phrases: true, sensitivity: "more", courseWords: true, autocorrect: true, toolbar: true, style: "roman-decimal", provider: "claude", apiKey: "", photoModel: "claude-opus-5-5", geminiModel: "gemini-4-hydrogen", geminiFallbacks: "gemini-3.8-flash, gemini-flash-latest", formatEffort: "high", photoEffort: "low", groqKey: "", groqModel: "openai/gpt-oss-120b", groqVisionModel: "qwen/qwen3.8-27b", groqFallbacks: "openai/gpt-oss-20b" };
 
 // ---------- helpers ----------
 
@@ -1525,7 +1525,7 @@ module.exports = class StudyOSNotes extends Plugin {
 	 * is said once and kept.
 	 */
 	moveOriginals(dt) {
-		if (this.settings.moveDropped === false || !dt || !dt.files || !dt.files.length) return;
+		if (this.settings.trashDropped !== true || !dt || !dt.files || !dt.files.length) return;
 		let electron;
 		try { electron = require("electron"); } catch (e) { return; }
 		const base = String(this.app.vault.adapter.basePath || "");
@@ -1676,23 +1676,29 @@ module.exports = class StudyOSNotes extends Plugin {
 		this.addCommand({ id: "attach", name: "Attach a photo or file to this note", icon: "paperclip", callback: () => this.attach() });
 		// @vault-end
 		this.addCommand({ id: "quick-search", name: "Quick search: courses, lectures, TD, TP, exams, assignments", icon: "search", hotkeys: [{ modifiers: ["Mod", "Shift"], key: "K" }], callback: () => new QuickSearch(this.app).open() });
+		// @vault-start
 		// Phone ↔ PC: conflict copies merged as Syncthing drops them, duplicate lectures merged, numbers kept unique.
 		this.sync = new SyncGuard(this);
+		// @vault-end
 		this.app.workspace.onLayoutReady(() => {
 			this.photos.process();
 			if (this.settings.autocorrect || this.settings.ghost) this.lexicon();
+			// @vault-start
 			// The vault opens on the boards or the note, not on the side panels (they open from the ribbon or Ctrl+\\).
 			if (!this.app.isMobile) { const ws = this.app.workspace; if (ws.leftSplit) ws.leftSplit.collapse(); if (ws.rightSplit) ws.rightSplit.collapse(); }
+			// @vault-end
 			this.photos.loadCore().then((core) => {
 				const w = window.__studyos;
 				if (core && w && window.__studyosCmds !== w.key && core.registerCommands(this.app)) window.__studyosCmds = w.key;
 			}).catch((e) => console.error("[StudyOS Notes] StudyOS commands", e));
+			// @vault-start
 			this.sync.scan().catch((e) => console.error("[StudyOS Notes] sync", e));
 			let later = 0;
 			this.registerEvent(this.app.vault.on("create", (f) => {
 				if (CONFLICT.test(f.path)) setTimeout(() => this.sync.conflict(f), 2000);
 				else if (/\/Lectures\//.test(f.path)) { clearTimeout(later); later = setTimeout(() => this.sync.lectures(), 8000); }
 			}));
+			// @vault-end
 		});
 		this.registerDomEvent(window, "online", () => this.photos.process());
 		this.registerInterval(window.setInterval(() => this.photos.process(), 5 * 60 * 1000));
@@ -1742,6 +1748,7 @@ module.exports = class StudyOSNotes extends Plugin {
 	}
 	/** Hivi writes routes and models into data.json, and keys into secrets.local.json: picked up without a restart. */
 	async onExternalSettingsChange() { await this.loadSettings(); }
+	// @vault-start
 	/** Attach: the file picker; photos are made lighter and go to the course's Photos folder, at the cursor. */
 	async attach() {
 		const file = this.app.workspace.getActiveFile();
@@ -1756,6 +1763,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		if (!core || !file) return new Notice("Open a lecture first.");
 		return core.runEndpoint(this.app, "classHere", { file });
 	}
+	// @vault-end
 	/** Numbered headings only in class notes (lectures, anything under 02 Academics/Courses except the course pages). */
 	isCourseNote(state) {
 		const info = state.field(editorInfoField, false);
@@ -1883,7 +1891,7 @@ class Settings extends PluginSettingTab {
 					if (ed) renumberEditor(ed);
 				});
 			});
-		toggle("moveDropped", "Move dropped files", "A file dropped or pasted from your computer lives in the vault only: once it is copied in, the original goes to the Recycle Bin.");
+		toggle("trashDropped", "Move dropped files", "Off by default. When on, a file you drop or paste from your computer is copied into the vault, then the original goes to the Recycle Bin.");
 		toggle("arrows", "Arrows and signs", "-> → · => ⇒ · <-> ↔ · <=> ⇔ · <= ≤ · >= ≥ · != ≠ (Ctrl+Z gives the text back).");
 		toggle("scripts", "Powers and indices", "x^2 → x² · q_0 → q₀ · x^{n+1} → xⁿ⁺¹ · e^{word} → e<sup>word</sup>");
 		toggle("toolbar", "Bar over a selection", "Bold, highlight, italic, strike, code.");
