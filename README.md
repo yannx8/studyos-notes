@@ -18,8 +18,6 @@ Made by a student, for students (maths, engineering, computer science, any cours
 
 **In class notes** (a note with `type: lecture` or `type: class-note`): numbered headings that stay in order, line-start shortcuts, word completion and typo fixes learned from your own notes, Format note (AI), Pages per class day.
 
-**Not in this version:** Photos → notes needs a ready-made course structure, so it is part of [StudyOS Core](#studyos-core).
-
 ## What you get
 
 ### Write faster
@@ -31,7 +29,7 @@ Made by a student, for students (maths, engineering, computer science, any cours
 - **Numbered headings** (class notes): `##` + space starts a part (I.), `###` a section (1.), `####` a subsection (1.1). Four numbering styles. Lettered lists: `a)` then Enter gives `b)`.
 - **Writing help** (class notes): word completion in grey, next-word prediction and obvious typo fixes, learned from your own notes, offline, in any language. Each part can be turned off.
 - **Format note** (class notes, needs your own Gemini or Groq key): tidies a messy lecture note. Leave a line like `@ai add a comparison table` to steer it.
-- **Move dropped files** (computer only, on by default): a file you drop or paste into Obsidian from your computer is copied into the vault, then the original goes to the Recycle Bin. Turn it off in the plugin settings to keep the original.
+- **Move dropped files** (computer only, off by default): when you turn it on, a file you drop or paste into Obsidian from your computer is copied into the vault, then the original goes to the Recycle Bin.
 
 ## Commands
 
@@ -48,7 +46,7 @@ Highlight selection, insert a table, add or delete a row or column, renumber hea
 
 ## Privacy and network use
 
-Typing features, symbols, tables and writing help run on your device and send nothing anywhere. Only **Format note** uses the network (and **Photos → notes** in the StudyOS vault edition), and only if you add your own API key in the plugin settings: the note text (or photos) you choose goes to Google Gemini or Groq (or Anthropic if you use that key), under your own account. Keys are stored in the plugin settings (an option keeps them on each device only, not in the synced settings file). I run no server and need no account.
+Typing features, symbols, tables and writing help run on your device and send nothing anywhere. Only **Format note** uses the network, and only if you add your own API key in the plugin settings: the note text (or photos) you choose goes to Google Gemini or Groq, under your own account. Keys are stored in the plugin settings (an option keeps them on each device only, not in the synced settings file). I run no server and need no account.
 
 ## StudyOS Core
 
@@ -77,4 +75,4 @@ Source available under the [PolyForm Noncommercial License 1.0.0](LICENSE): free
 
 ## Build
 
-`npm run build` writes the store `main.js` from `notes.src.js`, `photos.src.js`, `photos.store.js`, `sync.src.js`, `search.src.js` and `symbols.js` (no dependencies). `npm run build:vault` writes the full StudyOS vault build (Photos → notes, timetable import) to `dist-vault/main.js`.
+`npm run build` writes `main.js` from the source files (no dependencies). `npm test` runs the checks.
