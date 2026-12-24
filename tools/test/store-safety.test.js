@@ -51,3 +51,11 @@ test("the store build only talks to Gemini and Groq, and the source has no Hivi 
 	const hosts = new Set([...main.matchAll(/https:\/\/([a-z0-9.-]*(?:api|googleapis)[a-z0-9.-]*)/g)].map((m) => m[1]));
 	assert.deepStrictEqual([...hosts].sort(), ["api.groq.com", "generativelanguage.googleapis.com"]);
 });
+
+test("the README names the version in the manifest and lists what it changed", () => {
+	const root = path.join(__dirname, "..", "..");
+	const { version } = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+	const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+	assert.ok(readme.includes(`**Current version: ${version}**`), "Current version line");
+	assert.ok(readme.includes(`- **${version}** (`), "What's new entry");
+});

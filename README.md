@@ -6,6 +6,8 @@
 
 Made by a student, for students (maths, engineering, computer science, any course heavy on formulas and structure). Works on desktop and mobile. Everything stays plain Markdown, so your notes are yours.
 
+**Current version: 1.1.6** (December 2026). [What's new](#whats-new) · [All releases](https://github.com/yannx8/studyos-notes/releases)
+
 ## Start in 30 seconds
 
 1. Settings > Community plugins > Browse > search **StudyOS Notes** > Install > Enable.
@@ -71,6 +73,19 @@ Your notes sit in the right course, with definitions, methods and exercises set 
 Test yourself instead of rereading: each lecture comes back as a question you wrote, with your notes as cues to check against.
 
 This plugin is free and works on its own in any vault. It mentions StudyOS Core in two places: its settings, and the bottom of Quick search in vaults that are not StudyOS. That mention is a fixed line with a link (in settings, also a button that opens the waiting list form on tally.so in your browser): nothing is loaded from the internet, nothing pops up, and nothing is shown while you write.
+
+## What's new
+
+- **1.1.6** (23 Dec 2026): the free plugin only talks to Gemini and Groq, unused code removed; link to the StudyOS Core waiting list.
+- **1.1.5** (23 Dec 2026): the plugin no longer changes or removes your files unasked: sync conflict merging is gone, and "Move dropped files" is off by default.
+- **1.1.4** (23 Dec 2026): Quick search (Ctrl+Shift+K) opens again and displays properly in any vault; feedback link; simpler settings.
+- **1.1.3** (21 Dec 2026): reads no files outside your vault; photo and attach features are no longer part of the free plugin.
+- **1.1.2** (6 Dec 2026): outside the StudyOS vault, the plugin no longer opens a settings file in your home folder.
+- **1.1.1** (6 Dec 2026): the English and French word lists are built into the plugin, so word completion works from a normal install.
+- **1.1.0** (6 Dec 2026): word completion and typo fixes, Format note with your own AI key, Tidy, Quick search.
+- **1.0.2** (30 Oct 2026): fixes from the Obsidian store review.
+
+Full list on [GitHub releases](https://github.com/yannx8/studyos-notes/releases).
 
 ## Feedback
 
