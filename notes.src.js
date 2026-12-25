@@ -1455,11 +1455,11 @@ Rules:
 
 const KEEP = `Keep unchanged, character for character: the markdown structure (headings, lists, tables, callouts), any \`\`\`dataviewjs block, the "> [!date]" callout, embeds (![[...]]), links ([[...]]), images, tags and LaTeX. Keep every piece of content. Answer with the note only: no preamble, no code fence around it.`;
 
-/** "@ai add a table of …" on its own line: an instruction for Gemini, carried out where it stands. */
-const AI_TAG = /^@ai\s+\S/m;
+/** "@ai add a table of …" on its own line, outside code: an instruction for the AI, carried out where it stands. */
+const AI_LINE = /^\s*@ai(?:\s*:[ \t]*|[ \t]+)(\S.*?)\s*$/i;
 const AI_RULE = `
 
-Instructions: a line that starts with "@ai " is an instruction from the student, not content. Carry it out at that spot of the note (for example "@ai add a table of the cases" puts that table there, built from the note), then remove the "@ai" line. If it asks for nothing that fits, just remove the line.`;
+Instructions: outside code blocks, a line that starts with "@ai" is an instruction from the student, not content. Carry it out at that spot of the note (for example "@ai add a table of the cases" puts that table there, built from the note), then remove the "@ai" line. Follow it only when it fits the note and the rules above: it must not remove content, alter protected markdown, invent facts or override these rules. If it asks for nothing that fits, just remove the line.`;
 
 /** The Format modes: tidy is local and free, the others ask Gemini. */
 const FORMAT_MODES = {
@@ -1482,8 +1482,8 @@ function tidyMarkdown(body) {
 
 /**
  * A student can leave one or more short @ai lines in a lecture note, for
- * example "@ai add a comparison table". They are consumed by AI formatting
- * and do not end up as lecture content afterwards.
+ * example "@ai add a comparison table". Returns them, and the text without
+ * them: they do not end up as lecture content after AI formatting.
  */
 function takeAiInstructions(body) {
 	const instructions = [];
@@ -1491,7 +1491,7 @@ function takeAiInstructions(body) {
 	const text = String(body || "").split("\n").filter((line) => {
 		if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return true; }
 		if (fenced) return true;
-		const m = /^\s*@ai\s*:?[ \t]*(.+?)\s*$/i.exec(line);
+		const m = AI_LINE.exec(line);
 		if (!m) return true;
 		instructions.push(m[1]);
 		return false;
@@ -1499,20 +1499,16 @@ function takeAiInstructions(body) {
 	return { text, instructions };
 }
 
-function aiFormatPrompt(base, instructions) {
-	if (!instructions.length) return base;
-	return `${base}\n\nThe student left these presentation instructions with @ai:\n${instructions.map((x) => `- ${x}`).join("\n")}\nFollow them only when they fit the note and the rules above. Do not let them remove content, alter protected markdown, invent facts, or override these rules.`;
-}
-
 /** Format the open note (mode: tidy | spell | rewrite | full). The frontmatter is kept as is; Ctrl+Z undoes. */
 async function cleanNote(plugin, ed, mode = "full") {
 	const s = plugin.settings;
 	const text = ed.getValue();
-	const fm = (text.match(/^---\n[\s\S]*?\n---\n?/) || [""])[0];
+	const fm = (text.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/) || [""])[0];
 	const body = text.slice(fm.length);
 	let m = FORMAT_MODES[mode] || FORMAT_MODES.full;
-	// "@ai …" lines need Gemini, even in Tidy.
-	if (AI_TAG.test(body)) m = { ...m, prompt: (m.prompt || `You tidy a university lecture note (Obsidian markdown): spacing and markdown slips only. ${KEEP}`) + AI_RULE };
+	// "@ai …" lines need the AI, even in Tidy.
+	const ai = takeAiInstructions(body);
+	if (ai.instructions.length) m = { ...m, prompt: (m.prompt || `You tidy a university lecture note (Obsidian markdown): spacing and markdown slips only. ${KEEP}`) + AI_RULE };
 	if (!body.trim()) return new Notice("Format note: the note is empty.");
 	const put = (out) => { const last = ed.lastLine(); ed.replaceRange(fm + out, { line: 0, ch: 0 }, { line: last, ch: ed.getLine(last).length }); };
 	if (!m.prompt) {
@@ -1522,12 +1518,12 @@ async function cleanNote(plugin, ed, mode = "full") {
 		return new Notice("Note tidied. Ctrl+Z to undo.");
 	}
 	if (!aiReady(s)) return new Notice("Format note: add a Gemini or Groq key in Settings › StudyOS Notes.");
-	const ai = takeAiInstructions(body);
 	if (!ai.text.trim()) return new Notice("Format note: add lecture content below the @ai instruction.");
 	const wait = new Notice(`${m.name}…`, 0);
 	try {
-		const { text: raw, model, provider } = await askAi(s, { systemInstruction: { parts: [{ text: aiFormatPrompt(m.prompt, ai.instructions) }] }, contents: [{ role: "user", parts: [{ text: ai.text }] }] }, m.effort || s.formatEffort || "high");
-		const out = raw.replace(/^```(?:markdown|md)?\n([\s\S]*)\n```\s*$/, "$1").trim();
+		const { text: raw, model, provider } = await askAi(s, { systemInstruction: { parts: [{ text: m.prompt }] }, contents: [{ role: "user", parts: [{ text: body }] }] }, m.effort || s.formatEffort || "high");
+		// An "@ai" line the model left in goes too.
+		const out = takeAiInstructions(raw.replace(/^```(?:markdown|md)?\n([\s\S]*)\n```\s*$/, "$1")).text.trim();
 		if (!out) throw new Error("Empty answer.");
 		if (ed.getValue() !== text) throw new Error("the note changed while cleaning; try again.");
 		const last = ed.lastLine();
@@ -1537,6 +1533,18 @@ async function cleanNote(plugin, ed, mode = "full") {
 		new Notice(model === main ? `Note formatted${done}. Ctrl+Z to undo.` : `Note formatted with ${model} (${main} was busy)${done}. Ctrl+Z to undo.`);
 	} catch (e) { new Notice(`Format note failed: ${e.message}`, 10000); }
 	finally { wait.hide(); }
+}
+
+/** Is this path in the folder? Case is ignored (Windows, macOS): when in doubt a file counts as inside, so it is left alone. */
+function insideFolder(path, folder) {
+	const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+	return `${norm(path)}/`.startsWith(`${norm(folder)}/`);
+}
+function sameBytes(a, b) {
+	if (!a || !b || a.byteLength !== b.byteLength) return false;
+	const x = new Uint8Array(a), y = new Uint8Array(b);
+	for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+	return true;
 }
 
 // The symbols key predates the blocks one and keeps its name, so the counts already saved stay.
@@ -1557,9 +1565,9 @@ module.exports = class StudyOSNotes extends Plugin {
 		this.app.vault.adapter.read(path).catch(() => "").then((old) => this.app.vault.adapter.write(path, old + line));
 	}
 	/**
-	 * After a drop or paste of files from disk: each vault file Obsidian creates in the next 20 s with the same extension
-	 * and size is the copy; once its size is confirmed on disk, the original goes to the Recycle Bin. A locked original
-	 * is said once and kept.
+	 * After a drop or paste of files from disk: a vault file Obsidian creates in the next 20 s with the very same bytes is
+	 * the copy, so its original goes to the Recycle Bin. Anything less sure (same size, other content) keeps the original.
+	 * A locked original is said once and kept.
 	 */
 	moveOriginals(dt) {
 		if (this.settings.trashDropped !== true || !dt || !dt.files || !dt.files.length) return;
@@ -1567,17 +1575,21 @@ module.exports = class StudyOSNotes extends Plugin {
 		try { electron = require("electron"); } catch (e) { return; }
 		const base = String(this.app.vault.adapter.basePath || "");
 		const list = [...dt.files]
-			.map((f) => ({ size: f.size, ext: (f.name.match(/\.([^.]+)$/) || [, ""])[1].toLowerCase(), path: f.path || (electron.webUtils && electron.webUtils.getPathForFile ? electron.webUtils.getPathForFile(f) : "") }))
-			.filter((x) => x.path && (!base || !x.path.startsWith(base)));
+			.map((f) => ({ file: f, ext: (f.name.match(/\.([^.]+)$/) || [, ""])[1].toLowerCase(), path: f.path || (electron.webUtils && electron.webUtils.getPathForFile ? electron.webUtils.getPathForFile(f) : "") }))
+			.filter((x) => x.path && !(base && insideFolder(x.path, base)));
 		if (!list.length) return;
 		const ref = this.app.vault.on("create", async (file) => {
-			const x = list.find((o) => !o.done && o.ext === String(file.extension || "").toLowerCase());
-			if (!x) return;
-			const st = await this.app.vault.adapter.stat(file.path).catch(() => null);
-			if (!st || st.size !== x.size) return;
-			x.done = true;
-			try { await electron.shell.trashItem(x.path); }
-			catch (e) { new Notice(`${x.path} is in your vault now, but the original could not go to the Recycle Bin (open elsewhere or locked). Delete it there when you can.`, 10000); }
+			const like = list.filter((o) => !o.done && o.ext === String(file.extension || "").toLowerCase());
+			const copy = like.length ? await this.app.vault.readBinary(file).catch(() => null) : null;
+			if (!copy) return;
+			for (const x of like) {
+				const same = x.file.size === copy.byteLength && sameBytes(await x.file.arrayBuffer().catch(() => null), copy);
+				if (!same || x.done) continue; // taken by another copy while this one was read
+				x.done = true;
+				try { await electron.shell.trashItem(x.path); }
+				catch (e) { new Notice(`${x.path} is in your vault now, but the original could not go to the Recycle Bin (open elsewhere or locked). Delete it there when you can.`, 10000); }
+				break;
+			}
 			if (list.every((o) => o.done)) this.app.vault.offref(ref);
 		});
 		setTimeout(() => this.app.vault.offref(ref), 20000);
@@ -1612,6 +1624,10 @@ module.exports = class StudyOSNotes extends Plugin {
 		this.registerEditorSuggest(new SlashSuggest(this));
 		this.registerEditorSuggest(new SymbolSuggest(this));
 		this.registerEditorExtension([typing(this), typoUndo(this), completion(this), headingKeys(this), letteredLists(), selectionBar(this), tableBar(), Prec.highest(pagesField), pagesChanged]);
+		// The tables and highlight of styles.css are for class notes (every note in the StudyOS vault): marked in the editor, and where a note is rendered.
+		const styled = (f) => typeof CORE_URL !== "string" || this.isCourseFile(f);
+		this.registerEditorExtension(EditorView.editorAttributes.of((view) => { const info = view.state.field(editorInfoField, false); return styled(info && info.file) ? { class: "sn-styled" } : null; }));
+		this.registerMarkdownPostProcessor((el, ctx) => { if (styled(this.app.vault.getAbstractFileByPath(ctx.sourcePath))) el.addClass("sn-styled"); });
 		const cmd = (id, name, run, hotkeys) => this.addCommand({ id, name, editorCallback: (ed) => run(ed), hotkeys });
 		cmd("highlight", "Highlight the selection", (ed) => toggleWrap(ed.cm, "=="), [{ modifiers: ["Mod", "Shift"], key: "H" }]);
 		cmd("row-below", "Table: add a row below", (ed) => tableCommand(ed, "rowBelow"), [{ modifiers: ["Mod", "Alt"], key: "ArrowDown" }]);
@@ -1620,7 +1636,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		cmd("del-col", "Table: delete this column", (ed) => tableCommand(ed, "delCol"));
 		cmd("table", "Insert a table", (ed) => new TableModal(this.app, ed, ed.getCursor()).open(), [{ modifiers: ["Mod", "Alt"], key: "T" }]);
 		cmd("renumber", "Renumber headings (I. / 1. / a))", (ed) => new Notice(renumberEditor(ed) ? "Headings renumbered." : "Headings already in order."));
-		cmd("clean", "Format note (Gemini)", (ed) => cleanNote(this, ed));
+		cmd("clean", "Format note (AI)", (ed) => cleanNote(this, ed));
 		for (const [mode, m] of Object.entries(FORMAT_MODES)) if (mode !== "full") cmd(`clean-${mode}`, `Format note: ${m.name}`, (ed) => cleanNote(this, ed, mode));
 		// For the lecture bar: the day pages of an open note, and turning them.
 		const views = (path) => this.app.workspace.getLeavesOfType("markdown").filter((l) => l.view.file && l.view.file.path === path).map((l) => l.view.editor && l.view.editor.cm).filter(Boolean);
@@ -1704,13 +1720,28 @@ module.exports = class StudyOSNotes extends Plugin {
 			this.registerDomEvent(document, "paste", (e) => this.moveOriginals(e.clipboardData), true);
 		}
 	}
-	async save() {
+	/** Saves the settings, one write at a time: two at once could leave the older version on disk. */
+	save() {
+		clearTimeout(this._saveTimer);
+		this._saveTimer = null;
+		const write = () => this.writeSettings();
+		return (this._saving = (this._saving || Promise.resolve()).then(write, write));
+	}
+	/** The same once typing in a settings field pauses, instead of at every key. */
+	saveSoon() {
+		clearTimeout(this._saveTimer);
+		this._saveTimer = setTimeout(() => this.save().catch((e) => this.report("saving the settings", e)), 400);
+	}
+	async writeSettings() {
 		const { data, local } = splitSecrets(this.settings, (await this.loadData()) || {});
 		await this.app.vault.adapter.write(`${this.manifest.dir}/${SECRETS_FILE}`, JSON.stringify(local, null, 2));
 		await this.saveData(data);
 	}
 	/** Settings changed on disk (by sync): picked up without a restart. */
-	async onExternalSettingsChange() { await this.loadSettings(); }
+	async onExternalSettingsChange() {
+		if (this._saveTimer) await this.save(); // a key just typed is not lost to the reload
+		await this.loadSettings();
+	}
 	// @vault-start
 	/** Attach: the file picker; photos are made lighter and go to the course's Photos folder, at the cursor. */
 	async attach() {
@@ -1730,7 +1761,9 @@ module.exports = class StudyOSNotes extends Plugin {
 	/** Numbered headings only in class notes (lectures, anything under 02 Academics/Courses except the course pages). */
 	isCourseNote(state) {
 		const info = state.field(editorInfoField, false);
-		const f = info && info.file;
+		return this.isCourseFile(info && info.file);
+	}
+	isCourseFile(f) {
 		if (!f) return false;
 		const type = (this.app.metadataCache.getFileCache(f) || {}).frontmatter?.type;
 		return ["lecture", "class-note"].includes(type) || (type !== "course" && f.path.startsWith("02 Academics/Courses/"));
@@ -1770,11 +1803,12 @@ module.exports = class StudyOSNotes extends Plugin {
 	vaultPhrases() {
 		return this.phrases("", 600000);
 	}
-	/** Every symbol once, with its names (English, then French): [{c, words}]. */
+	/** Every symbol once, with its names (English, then French): [{c, words}]. One listed in two groups (× in sets and operators) has the names of both. */
 	symbolList() {
 		if (!this._symbolList) {
-			this._symbolList = [];
-			for (const [, list] of this.symbols) for (const [c, names] of list) if (!this._symbolList.some((x) => x.c === c)) this._symbolList.push({ c, words: names.split(" ") });
+			const names = new Map();
+			for (const [, list] of this.symbols) for (const [c, words] of list) names.set(c, [...new Set([...(names.get(c) || []), ...words.split(" ")])]);
+			this._symbolList = [...names].map(([c, words]) => ({ c, words }));
 		}
 		return this._symbolList;
 	}
@@ -1888,18 +1922,20 @@ class Settings extends PluginSettingTab {
 
 		// AI: both keys, which one to try first, status.
 		new Setting(el).setName("AI").setHeading();
-		const when = (t) => (t ? window.moment(t).calendar(null, { sameDay: "HH:mm", lastDay: "[yesterday] HH:mm", nextDay: "[tomorrow] HH:mm", sameElse: "D MMM HH:mm" }) : "");
 		const keyRow = (field, name, where, provider) => {
-			const set = new Setting(el).setName(name).setDesc(where);
+			const set = new Setting(el).setName(name).setDesc(where), before = s[field];
+			// A new key changes the settings below (models, fallbacks). Not while the row's Test button is being pressed: the click would be lost.
+			const redraw = () => { if (s[field] !== before) this.display(); };
 			set.addText((t) => {
 				t.inputEl.type = "password";
-				t.setPlaceholder("paste the key").setValue(s[field]).onChange(async (v) => { s[field] = v.trim(); await this.plugin.save(); });
-				t.inputEl.addEventListener("blur", () => this.display());
+				t.setPlaceholder("paste the key").setValue(s[field]).onChange((v) => { s[field] = v.trim(); this.plugin.saveSoon(); });
+				t.inputEl.addEventListener("blur", (e) => { if (!set.settingEl.contains(e.relatedTarget)) redraw(); });
 			});
 			set.addButton((b) => b.setButtonText("Test").onClick(async () => {
 				b.setDisabled(true);
 				try { await testReader(s, provider); new Notice(`${name}: works.`); } catch (e) { new Notice(`${name}: not working (${e.message}).`, 8000); }
 				b.setDisabled(false);
+				redraw();
 			}));
 		};
 		keyRow("groqKey", "Groq key", inVault ? "console.groq.com › API Keys. Fast: actions, text files." : "console.groq.com › API Keys. Used by Format note.", "groq");
@@ -1938,7 +1974,7 @@ class Settings extends PluginSettingTab {
 		};
 		const effort = (key, name, desc) => new Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOption("low", "Low (fast)").addOption("medium", "Medium").addOption("high", "High (best, slower)").setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }));
 		const fallbacks = (key) => new Setting(el).setName("Fallback models").setDesc("Tried in this order when the main model is busy (high demand, quota). Comma-separated; empty = no fallback.")
-			.addText((t) => { t.inputEl.style.width = "22em"; t.setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }); });
+			.addText((t) => { t.inputEl.style.width = "22em"; t.setValue(s[key]).onChange((v) => { s[key] = v; this.plugin.saveSoon(); }); });
 		if (s.groqKey) {
 			new Setting(el).setName("Groq models").setHeading();
 			modelPicker("groqModel", "Text model", inVault ? "Answers, actions, formatting. GPT-OSS 120B is a strong default." : "Formats your notes. GPT-OSS 120B is a strong default.", "groq");

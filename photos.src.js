@@ -91,7 +91,7 @@ async function placeContext(app, core, job) {
 		const near = sessionCourse && core.courseKey(sessionCourse) === core.courseKey(name);
 		for (const l of lectures) {
 			const text = await app.vault.cachedRead(l);
-			const body = text.replace(/^---[\s\S]*?\n---\n/, "").replace(/```dataviewjs[\s\S]*?```/g, "").trim();
+			const body = text.replace(/^---\r?\n[\s\S]*?\n---\r?\n/, "").replace(/```dataviewjs[\s\S]*?```/g, "").trim();
 			const plan = body.split("\n").filter((x) => /^#{2,5}\s/.test(x));
 			out.push(`\n### Lecture path: ${l.path}\nNumber ${fm(l).number} · ${fm(l).title || l.basename}`);
 			out.push(plan.length ? `Plan:\n${plan.join("\n")}` : "Plan: (no heading yet)");
@@ -103,7 +103,7 @@ async function placeContext(app, core, job) {
 
 /** Only what a note may contain: no title, no properties, no widget, known callouts. */
 function cleanMarkdown(md, heading) {
-	let t = String(md || "").replace(/^﻿/, "").replace(/^---\n[\s\S]*?\n---\n/, "");
+	let t = String(md || "").replace(/^﻿/, "").replace(/^---\r?\n[\s\S]*?\n---\r?\n/, "");
 	t = t.replace(/```dataviewjs[\s\S]*?```/g, "");
 	let lines = t.split("\n").filter((l) => !/^#\s/.test(l));
 	lines = lines.map((l) => l.replace(/^((?:>\s*)+)\[!([\w-]+)\]/, (m, q, type) => (CALLOUTS.has(type.toLowerCase()) ? m : `${q}[!note]`)));
@@ -362,7 +362,9 @@ function httpError(r) {
 async function testReader(s, provider = s.provider) {
 	if (provider === "groq") {
 		if (!s.groqKey) throw new Error("no Groq API key");
-		for (const model of [s.groqModel || DEFAULTS.groqModel, s.groqVisionModel || DEFAULTS.groqVisionModel]) {
+		const models = [s.groqModel || DEFAULTS.groqModel];
+		models.push(s.groqVisionModel || DEFAULTS.groqVisionModel); // @vault-line
+		for (const model of models) {
 			const r = await requestUrl({ url: `${GROQ}/chat/completions`, method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${s.groqKey}` }, body: JSON.stringify(Object.assign({ model, max_completion_tokens: 64, messages: [{ role: "user", content: "Say OK." }] }, groqReasoning(model, "low"))), throw: false });
 			if (r.status !== 200) throw new Error(`${model}: ${httpError(r).message}`);
 		}
@@ -493,7 +495,8 @@ class Photos {
 						continue;
 					}
 					const context = await placeContext(this.app, core, job);
-					const res = await (this.s.provider === "claude" ? callClaude : callAi)(this.s, images, context);
+					// "claude" is the saved default from when the key field took a Claude key; it takes a Gemini key now, which must not go to Anthropic.
+					const res = await (this.s.provider === "claude" && /^sk-ant-/.test(this.s.apiKey) ? callClaude : callAi)(this.s, images, context);
 					if (!res || !Array.isArray(res.parts) || !res.parts.length) throw new Error("Nothing readable in the answer.");
 					job.result = res; job.status = "ready"; job.error = "";
 					// Sure of every place (and on the PC, where merges run): placed without asking; else the Review.

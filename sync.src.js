@@ -55,7 +55,9 @@ function mergeLines(older, newer) {
 	return out.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
-const splitFront = (text) => {
+const splitFront = (raw) => {
+	// A copy written by a Windows program ends its lines with \r\n: the same line on both sides must compare equal.
+	const text = raw.replace(/\r\n/g, "\n");
 	const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
 	return m ? { fm: m[1], body: text.slice(m[0].length) } : { fm: "", body: text };
 };
