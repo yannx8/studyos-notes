@@ -28,17 +28,18 @@
 .sn-bar svg { width: 16px; height: 16px; }
 .sn-bar-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--los-hairline-strong, var(--background-modifier-border-hover)); }
 
-/* ---- tables: compact, header on a band, quiet lines ---- */
-.markdown-rendered table, .cm-table-widget table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--background-modifier-border); border-radius: 8px; overflow: hidden; font-size: 0.94em; margin: 10px 0; }
-.markdown-rendered th, .cm-table-widget th { background: var(--background-secondary-alt); font-weight: 600; text-align: left; }
-.markdown-rendered th, .markdown-rendered td, .cm-table-widget th, .cm-table-widget td { border: none; border-bottom: 1px solid var(--background-modifier-border); border-right: 1px solid var(--background-modifier-border); padding: 6px 12px; min-width: 56px; }
-.markdown-rendered tr > :last-child, .cm-table-widget tr > :last-child { border-right: none; }
-.markdown-rendered tbody tr:last-child td, .cm-table-widget tbody tr:last-child td { border-bottom: none; }
-.markdown-rendered tbody tr:nth-child(even) td, .cm-table-widget tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--p-white) 2.5%, transparent); }
+/* ---- class notes only (.sn-styled, set by the plugin): other notes keep the look of the user's theme ---- */
+/* tables: compact, header on a band, quiet lines */
+.sn-styled table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--background-modifier-border); border-radius: 8px; overflow: hidden; font-size: 0.94em; margin: 10px 0; }
+.sn-styled th { background: var(--background-secondary-alt); font-weight: 600; text-align: left; }
+.sn-styled th, .sn-styled td { border: none; border-bottom: 1px solid var(--background-modifier-border); border-right: 1px solid var(--background-modifier-border); padding: 6px 12px; min-width: 56px; }
+.sn-styled tr > :last-child { border-right: none; }
+.sn-styled tbody tr:last-child td { border-bottom: none; }
+.sn-styled tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--p-white, var(--text-normal)) 2.5%, transparent); }
 
-/* ---- highlight: readable on the dark theme ---- */
-body.theme-dark { --text-highlight-bg: color-mix(in srgb, var(--p-white) 22%, transparent); --text-highlight-bg-active: color-mix(in srgb, var(--p-white) 32%, transparent); }
-.theme-dark .cm-s-obsidian span.cm-highlight, .theme-dark .markdown-rendered mark { color: var(--text-normal); border-radius: 3px; padding: 0 2px; }
+/* highlight: readable on the dark theme (--p-white comes from the StudyOS theme, absent elsewhere) */
+.theme-dark .sn-styled { --text-highlight-bg: color-mix(in srgb, var(--p-white, white) 22%, transparent); --text-highlight-bg-active: color-mix(in srgb, var(--p-white, white) 32%, transparent); }
+.theme-dark .sn-styled span.cm-highlight, .theme-dark .sn-styled mark { color: var(--text-normal); border-radius: 3px; padding: 0 2px; }
 
 /* ---- bar over a hovered table: rows and columns ---- */
 .sn-table-bar { position: fixed; z-index: var(--layer-tooltip); display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 16px); padding: 3px; overflow-x: auto; border-radius: 8px; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-s); }

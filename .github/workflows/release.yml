@@ -25,6 +25,8 @@ jobs:
           npm ci
           npm run build
           git diff --exit-code main.js
+      - name: Tests
+        run: npm test
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
