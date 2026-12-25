@@ -88,3 +88,10 @@ test("styles.css leaves tables and highlights outside class notes to the user's 
 		for (const sel of selectors.split(","))
 			if (/(^|\s)(table|th|td|tr|mark|body)\b|cm-highlight/.test(sel)) assert.match(sel, /\.sn-styled/, sel.trim());
 });
+
+test("the README names the version in the manifest and lists what it changed", () => {
+	const { version } = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+	const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+	assert.ok(readme.includes(`**Current version: ${version}**`), "Current version line");
+	assert.ok(readme.includes(`- **${version}** (`), "What's new entry");
+});

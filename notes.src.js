@@ -414,7 +414,9 @@ const isRuler = (l) => isTableLine(l) && cellsOf(l).every((c) => /^:?-+:?$/.test
 /** The table around a line: its first and last line numbers (1-based), or null. With or without outer |, in a list or a callout too. */
 function tableAt(doc, lineNo) {
 	const depth = (n) => (beforeRow(doc.line(n).text).match(/>/g) || []).length;
-	const row = (n) => n >= 1 && n <= doc.lines && isTableLine(doc.line(n).text) && depth(n) === depth(lineNo);
+	// A list item, a heading or a code fence starts its own block, even with a | in it.
+	const block = (l) => /^(?:#{1,6}[ \t]|[-*+][ \t]|\d{1,3}[.)][ \t]|```|~~~)/.test(l.slice(beforeRow(l).length));
+	const row = (n) => n >= 1 && n <= doc.lines && isTableLine(doc.line(n).text) && (!block(doc.line(n).text) || isRuler(doc.line(n).text)) && depth(n) === depth(lineNo);
 	if (!row(lineNo)) return null;
 	let a = lineNo, b = lineNo;
 	while (row(a - 1)) a--;
@@ -1328,14 +1330,25 @@ const halves = (left, right, mark, inside) => {
 	const n = [starsAt(left, !inside), starsAt(right, inside)];
 	return STARS[mark](n[0]) && STARS[mark](n[1]);
 };
-const marksIn = (text, mark) => (mark === "*" ? (text.match(/\*+/g) || []).filter((run) => STARS["*"](run.length)).length : text.split(mark).length - 1);
-/** Marks inside come in pairs ("==a== b ==c==" has pieces); a single stray one ("2 * 3") is text. */
-const hasPieces = (text, mark) => marksIn(text, mark) > 0 && marksIn(text, mark) % 2 === 0;
+/** Where `mark` acts as a mark inside a text: it touches a word on one side only, or punctuation. "x == 1", "a**2" and "2 * 3" are operators. */
+const actingMarks = (text, mark) => {
+	const out = [], alnum = /[\p{L}\p{N}]/u, stars = STARS[mark];
+	const re = stars ? /\*+/g : new RegExp(mark.replace(/[$]/g, "\\$&"), "g");
+	for (let m; (m = re.exec(text));) {
+		if (stars && !stars(m[0].length)) continue;
+		const before = text[m.index - 1] || " ", after = text[m.index + m[0].length] || " ";
+		if ((/\s/.test(before) && /\s/.test(after)) || (alnum.test(before) && alnum.test(after))) continue;
+		out.push(m.index);
+	}
+	return out;
+};
+/** Marks inside come in pairs ("==a== b ==c==" has pieces); a single stray one is text. */
+const hasPieces = (text, mark) => { const n = actingMarks(text, mark).length; return n > 0 && n % 2 === 0; };
 /** Is the whole of `text` one ==marked== piece? */
 const isWrapped = (text, mark) => text.length > 2 * mark.length && halves(text, text, mark, true) && !hasPieces(text.slice(mark.length, -mark.length), mark);
 /** The text in one mark; pieces already marked join it. */
 const wrapped = (text, mark) => {
-	if (hasPieces(text, mark)) text = mark === "*" ? text.replace(/\*+/g, (run) => (STARS["*"](run.length) ? run.slice(1) : run)) : text.split(mark).join("");
+	if (hasPieces(text, mark)) for (const i of actingMarks(text, mark).reverse()) text = text.slice(0, i) + text.slice(i + mark.length);
 	return mark + text + mark;
 };
 

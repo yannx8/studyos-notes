@@ -251,3 +251,19 @@ test("version: manifest, package and versions.json agree", () => {
 	assert.strictEqual(json("package-lock.json").version, version);
 	assert.strictEqual(json("versions.json")[version], minAppVersion);
 });
+
+test("toggleWrap keeps operators that only look like marks", () => {
+	for (const [text, mark] of [["if x == 1 and y == 2", "=="], ["a**2 + b**2", "**"]]) {
+		const v = view(text, 0, text.length);
+		c.toggleWrap(v, mark);
+		assert.strictEqual(v.text, mark + text + mark);
+	}
+});
+
+test("a table ends where a list, a heading or a code block starts", () => {
+	for (const next of ["- [[a|b]]", "## A | B", "1. x | y", "``` a|b"]) {
+		const v = view(`| a | b |\n|---|---|\n| 1 | 2 |\n${next}`);
+		c.editTable(v, c.tableAt(v.state.doc, 1), "colRight", 0, 1);
+		assert.strictEqual(v.text.split("\n")[3], next);
+	}
+});
