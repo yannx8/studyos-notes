@@ -158,17 +158,20 @@ async function writeJson(app, p, data) {
 async function cropSketch(app, photo, box, dir, label) {
 	const blob = new Blob([await app.vault.readBinary(photo)]);
 	const bmp = await createImageBitmap(blob);
+	try {
 	const [y0, x0, y1, x1] = box.map((v) => Math.min(1000, Math.max(0, Number(v) || 0)) / 1000);
 	const pad = 0.02, sx = Math.max(0, x0 - pad) * bmp.width, sy = Math.max(0, y0 - pad) * bmp.height;
 	const w = Math.min(bmp.width - sx, (x1 - x0 + 2 * pad) * bmp.width), h = Math.min(bmp.height - sy, (y1 - y0 + 2 * pad) * bmp.height);
-	if (w < 20 || h < 20) return null;
+	if (!(w >= 20 && h >= 20)) return null;
 	const c = document.createElement("canvas");
 	c.width = Math.round(w); c.height = Math.round(h);
 	c.getContext("2d").drawImage(bmp, sx, sy, w, h, 0, 0, c.width, c.height);
 	const out = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+	if (!out) return null;
 	const name = `${freeName(app, dir, `${photo.basename} sketch ${label}`, "jpg")}.jpg`;
 	await app.vault.createBinary(`${dir}/${name}`, await out.arrayBuffer());
 	return name;
+	} finally { bmp.close(); } // a photo is tens of MB once decoded
 }
 
 const MERGE_PROMPT = `You merge content read from a student's paper notebook into their typed lecture note. You get the note and the new content. Return JSON only: {"markdown":"what to add","already":true|false}
@@ -225,6 +228,9 @@ async function callAi(s, images, context) {
 /** The main Gemini model: the one chosen, or with Latest (auto) the one found today (Gemini 4 Hydrogen until then). */
 const geminiMain = (s) => (s.geminiModel === "auto" ? (s.geminiLatest && s.geminiLatest.model) || "gemini-4-hydrogen" : s.geminiModel || DEFAULTS.geminiModel);
 
+/** An answer the AI did not finish is never used: half a note must not replace the whole one. */
+const cutError = (long) => new Error(long ? "the answer was cut, too long for the model: try with a shorter note, or fewer photos" : "the AI stopped before the end of its answer");
+
 async function gemini(s, body, effort) {
 	const models = [geminiMain(s), ...String(s.geminiFallbacks ?? DEFAULTS.geminiFallbacks).split(",").map((m) => m.trim()).filter(Boolean)];
 	let err;
@@ -232,8 +238,9 @@ async function gemini(s, body, effort) {
 		const req = { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: effort } } };
 		const r = await requestUrl({ url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": s.apiKey }, body: JSON.stringify(req), throw: false });
 		if (r.status === 200) {
-			const parts = (((r.json.candidates || [])[0] || {}).content || {}).parts || [];
-			const text = parts.map((p) => p.text || "").join("");
+			const answer = (r.json.candidates || [])[0] || {};
+			const text = ((answer.content || {}).parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
+			if (answer.finishReason && answer.finishReason !== "STOP") throw cutError(answer.finishReason === "MAX_TOKENS");
 			if (!text) throw new Error("Empty answer.");
 			return { text, model };
 		}
@@ -271,12 +278,11 @@ async function fileText(p) {
 async function groq(s, body, effort) {
 	const system = ((body.systemInstruction || {}).parts || []).map((p) => p.text || "").join("\n");
 	let parts = (body.contents || []).flatMap((c) => c.parts || []);
-	// Groq reads text and photos: a PDF or text file becomes its text; a scanned PDF goes to Gemini when a key is set.
+	// Groq reads text and photos: a PDF or text file becomes its text; a scanned PDF is Gemini's (askAi tries it when a key is set).
 	if (parts.some((p) => p.inline_data && !/^image\//.test(p.inline_data.mime_type))) {
 		const read = await Promise.all(parts.map(async (p) => (p.inline_data && !/^image\//.test(p.inline_data.mime_type) ? { text: await fileText(p).catch(() => "") } : p)));
 		if (read.some((p, i) => parts[i].inline_data && !/^image\//.test(parts[i].inline_data.mime_type) && p.text.replace(/\s+/g, "").length < 200)) {
-			if (s.apiKey) return gemini(s, body, effort);
-			throw Object.assign(new Error("Scanned PDF (images, no text): send photos of its pages instead."), { final: true });
+			throw Object.assign(new Error("Groq cannot read a scanned PDF (images, no text): send photos of its pages instead."), { final: true });
 		}
 		parts = read.map((p, i) => (parts[i].inline_data && !/^image\//.test(parts[i].inline_data.mime_type) ? { text: `File content (extracted text):\n${p.text}` } : p));
 	}
@@ -294,7 +300,8 @@ async function groq(s, body, effort) {
 		const req = Object.assign({ model, messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content }] }, json ? { response_format: { type: "json_object" } } : {}, groqReasoning(model, effort));
 		const r = await requestUrl({ url: `${GROQ}/chat/completions`, method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${s.groqKey}` }, body: JSON.stringify(req), throw: false });
 		if (r.status === 200) {
-			const text = ((((r.json.choices || [])[0] || {}).message) || {}).content || "";
+			const answer = (r.json.choices || [])[0] || {}, text = (answer.message || {}).content || "";
+			if (answer.finish_reason && answer.finish_reason !== "stop") throw cutError(answer.finish_reason === "length");
 			if (!text) throw new Error("Empty answer.");
 			return { text, model };
 		}
@@ -328,7 +335,8 @@ async function askAi(s, body, effort, task) {
 			const r = await (provider === "groq" ? groq(s, body, effort) : gemini(s, body, effort));
 			return Object.assign(r, { provider });
 		} catch (e) {
-			err = e;
+			// "Try later" (a quota) says more than "cannot do this": the photos then wait instead of failing for good.
+			if (!err || (err.final && !e.final)) err = e;
 			console.warn(`[StudyOS Notes] ${provider} failed (${e.message})${order.length > 1 ? ", trying the other provider" : ""}`);
 		}
 	}
@@ -459,7 +467,9 @@ class Photos {
 		}
 		let session = opts.session || null;
 		if (!session && core) { try { session = core.classContext(await core.today(this.app)) || await core.sessionAt(this.app, taken); } catch (e) { session = null; } }
-		const job = { id: `${Date.now()}`, device: this.device, photos: saved, taken, session: session ? { course: session.course, type: session.type, date: session.date, start: session.start, end: session.end, room: session.room, teacher: session.teacher } : null, status: "queued", tries: 0, created: Date.now() };
+		let id = Date.now();
+		while (this.jobs.some((j) => j.id === `${id}`)) id++;
+		const job = { id: `${id}`, device: this.device, photos: saved, taken, session: session ? { course: session.course, type: session.type, date: session.date, start: session.start, end: session.end, room: session.room, teacher: session.teacher } : null, status: "queued", tries: 0, created: Date.now() };
 		await this.saveJob(job);
 		new Notice(`${saved.length} photo${saved.length > 1 ? "s" : ""} saved. ${keyOf(this.s) ? "Reading them…" : "Add an API key in Settings > StudyOS Notes to read them."}`, 5000);
 		this.process();
@@ -476,8 +486,12 @@ class Photos {
 			// Only the device that took the photos reads them (no double reading); a job left for a day is anyone's.
 			// A confident reading that waited for its note to be free is placed now.
 			for (const job of this.jobs.filter((j) => j.status === "ready" && j.autoWait && !this.app.isMobile)) {
-				const r = await this.insert(job, autoChoices(job.result), true).catch((e) => ({ error: e.message }));
-				if (r && !r.waiting) continue;
+				const r = await this.insert(job, autoChoices(job), true).catch((e) => ({ error: e.message }));
+				if (!r.error) continue;
+				// It will not work by itself: over to you, instead of trying again every 5 minutes.
+				job.autoWait = false; job.error = r.error;
+				await this.saveJob(job);
+				this.announce(job);
 			}
 			for (const job of this.jobs.filter((j) => j.status === "queued" && (!j.next || j.next <= Date.now()) && (!j.device || j.device === this.device || Date.now() - j.created > 864e5))) {
 				try {
@@ -498,11 +512,11 @@ class Photos {
 					// "claude" is the saved default from when the key field took a Claude key; it takes a Gemini key now, which must not go to Anthropic.
 					const res = await (this.s.provider === "claude" && /^sk-ant-/.test(this.s.apiKey) ? callClaude : callAi)(this.s, images, context);
 					if (!res || !Array.isArray(res.parts) || !res.parts.length) throw new Error("Nothing readable in the answer.");
-					job.result = res; job.status = "ready"; job.error = "";
+					job.result = res; job.status = "ready"; job.error = ""; job.placed = [];
 					// Sure of every place (and on the PC, where merges run): placed without asking; else the Review.
 					const sure = res.parts.every((p) => p.target === "none" || (Number(p.confidence) || 0) >= 0.8);
 					if (sure && !this.app.isMobile) {
-						const r = await this.insert(job, autoChoices(res), true).catch((e) => ({ error: e.message }));
+						const r = await this.insert(job, autoChoices(job), true).catch((e) => ({ error: e.message }));
 						if (r && r.placed) continue;
 						if (r && r.waiting) job.autoWait = true;
 					}
@@ -551,6 +565,9 @@ class Photos {
 		this.refresh();
 	}
 
+	/** This part is in its note: if a later one fails, trying again does not put it there twice. */
+	async markPlaced(job, k) { job.placed = [...(job.placed || []), k]; await this.saveJob(job); }
+
 	/** Puts every part where it was decided, moves the photos into the course, renumbers, opens the first place. */
 	/**
 	 * Puts the parts into their lectures. Paper never rewrites typed text: for an existing lecture, only what the page
@@ -569,8 +586,8 @@ class Photos {
 		const undo = await readJson(this.app, `${UNDO}/index.json`, []);
 		let first = null;
 		const usedPhotos = new Set();
-		for (const ch of choices) {
-			if (ch.skip) continue;
+		for (const [k, ch] of choices.entries()) {
+			if (ch.skip || (job.placed || []).includes(k)) continue;
 			let file;
 			if (ch.target === "existing" && !this.app.vault.getAbstractFileByPath(ch.path)) ch.target = "new";
 			if (ch.target === "new") {
@@ -605,17 +622,18 @@ class Photos {
 			if (ch.target === "existing") {
 				try {
 					const m = await mergeNew(this.s, await this.app.vault.read(file), md);
-					if (m.already) { already++; continue; }
+					if (m.already) { already++; await this.markPlaced(job, k); continue; }
 					md = m.markdown;
 				} catch (e) { console.warn("[StudyOS Notes] merge skipped, inserting as read:", e.message); }
 			}
 			// Sketches: the drawing cropped from its page, in place of its marker.
 			for (const sk of [].concat((job.result && job.result.sketches) || [])) {
 				const marker = new RegExp(`\\[\\[SKETCH ${Number(sk.n)}\\]\\]`, "g");
-				if (!marker.test(md)) continue;
+				if (md.search(marker) < 0) continue;
 				const photo = this.app.vault.getAbstractFileByPath(job.photos[Number(sk.photo) || 0]);
 				const name = photo && Array.isArray(sk.box) && sk.box.length === 4 ? await cropSketch(this.app, photo, sk.box, dir, sk.n).catch(() => null) : null;
-				md = md.replace(marker, name ? `![[${name}|420]]` : `> [!note] Sketch: ${sk.caption || "see the page photo"}`);
+				const shown = name ? `![[${name}|420]]` : `> [!note] Sketch: ${String(sk.caption || "see the page photo").replace(/\s+/g, " ")}`;
+				md = md.replace(marker, () => shown); // a function: "$1" in a caption is text
 			}
 			md = md.replace(/\[\[SKETCH \d+\]\]/g, "> [!note] Sketch: see the page photo");
 			const pageLink = names.length ? `\n\n*From the notebook: ${names.map((n, i) => `[[${n}|page${names.length > 1 ? ` ${i + 1}` : ""}]]`).join(", ")}*` : "";
@@ -626,16 +644,19 @@ class Photos {
 			await writeJson(this.app, `${UNDO}/.keep`, {});
 			await this.app.vault.adapter.write(copy, await this.app.vault.read(file));
 			undo.unshift({ at: ts, note: file.path, copy, job: job.id });
+			await writeJson(this.app, `${UNDO}/index.json`, undo); // now: a later part may fail
 			let at = 0;
 			await this.app.vault.process(file, (text) => {
 				const r = insertInSection(text, ch.target === "new" ? "" : ch.heading, block);
 				at = r.line;
 				return renumberLines(r.text.split("\n")).join("\n");
 			});
+			await this.markPlaced(job, k);
 			placed.push({ note: file.path, heading: String(ch.heading || "").replace(/^#+\s*/, "") });
 			if (!first) first = { file, at };
 		}
 		await writeJson(this.app, `${UNDO}/index.json`, undo.slice(0, 30));
+		for (const old of undo.slice(30)) if (old.copy) await this.app.vault.adapter.remove(old.copy).catch(() => {});
 		// Each page is recorded once: sent again, it changes nothing.
 		const pages = await readJson(this.app, PAGES, {});
 		for (const h of job.hashes || []) pages[h] = { at: Date.now(), notes: placed.map((p) => p.note) };
@@ -651,8 +672,8 @@ class Photos {
 }
 
 /** The AI's parts as insert() choices, unchanged (the automatic path, no Review). */
-function autoChoices(res) {
-	return (res.parts || []).map((part) => ({ course: part.course, target: part.target === "new" ? "new" : "existing", path: part.lecture_path, heading: part.after_heading, number: part.new_lecture_number, title: part.new_lecture_title, markdown: part.markdown, skip: part.target === "none" || !String(part.markdown || "").trim() }));
+function autoChoices(job) {
+	return (job.result.parts || []).map((part) => ({ course: part.course, target: part.target === "new" ? "new" : "existing", path: part.lecture_path, heading: part.after_heading, number: part.new_lecture_number, title: part.new_lecture_title, markdown: part.markdown, skip: part.target === "none" || !String(part.markdown || "").trim() }));
 }
 
 function courseOf(app, core, lecture) {
@@ -684,8 +705,9 @@ class ReviewModal extends Modal {
 		const term = core.activeTerm(this.app);
 		const courses = core.termCourses(this.app, term).map((c) => c.file || c);
 		this.choices = [];
-		for (const part of res.parts) {
+		for (const [k, part] of res.parts.entries()) {
 			const ch = { course: part.course, target: part.target === "new" ? "new" : "existing", path: part.lecture_path, heading: part.after_heading, number: part.new_lecture_number, title: part.new_lecture_title, markdown: part.markdown, skip: part.target === "none" || !String(part.markdown || "").trim() };
+			if ((job.placed || []).includes(k)) { this.choices.push(ch); continue; } // already in its note
 			if (part.target === "none") { contentEl.createDiv({ cls: "sn-review-state", text: `Not class notes: ${part.reason || "nothing to put in a lecture"}. Left out.` }); this.choices.push(ch); continue; }
 			if (ch.target === "existing" && !this.app.vault.getAbstractFileByPath(ch.path)) ch.target = "new";
 			this.choices.push(ch);
@@ -707,21 +729,24 @@ class ReviewModal extends Modal {
 				const f = this.app.vault.getAbstractFileByPath(ch.path);
 				sec.toggle(ch.target === "existing");
 				title.toggle(ch.target === "new");
-				if (!f) return;
+				if (!f || ch.target !== "existing") return refresh();
 				const heads = (await this.app.vault.cachedRead(f)).split("\n").filter((l) => /^#{2,5}\s/.test(l));
 				sec.createEl("option", { value: "", text: "At the end of the lecture" });
 				for (const h of heads) sec.createEl("option", { value: h, text: `Under ${h.replace(/^#+\s*/, "  ".repeat(h.indexOf(" ") - 2))}` });
 				const match = heads.find((h) => headingText(h) === headingText(ch.heading));
 				sec.value = match || "";
 				ch.heading = sec.value;
+				refresh();
 			};
+			// The text as it goes in depends on the section (its heading is not repeated); your own edit is kept.
+			let refresh = () => {};
 			lec.addEventListener("change", () => {
 				if (lec.value === "__new") { ch.target = "new"; }
 				else if (lec.value.startsWith("__course:")) { ch.target = "new"; ch.course = lec.value.slice(9); }
 				else { ch.target = "existing"; ch.path = lec.value; ch.heading = ""; }
 				fillSections();
 			});
-			sec.addEventListener("change", () => { ch.heading = sec.value; });
+			sec.addEventListener("change", () => { ch.heading = sec.value; refresh(); });
 			title.addEventListener("input", () => { ch.title = title.value; });
 			await fillSections();
 			const why = box.createDiv({ cls: "sn-review-why" });
@@ -734,10 +759,12 @@ class ReviewModal extends Modal {
 			edit.hide();
 			const render = () => { prev.empty(); MarkdownRenderer.render(this.app, edit.value, prev, "", this.photos.plugin); };
 			render();
+			let edited = false;
+			refresh = () => { if (!edited) { edit.value = cleanMarkdown(part.markdown, ch.target === "existing" ? ch.heading : ""); render(); } };
 			const tools = box.createDiv({ cls: "sn-review-tools" });
 			const tEdit = tools.createEl("button", { text: "Edit" });
 			tEdit.addEventListener("click", () => { const on = edit.isShown(); edit.toggle(!on); prev.toggle(on); tEdit.setText(on ? "Edit" : "Preview"); if (on) render(); });
-			edit.addEventListener("input", () => { ch.markdown = edit.value; });
+			edit.addEventListener("input", () => { edited = true; ch.markdown = edit.value; });
 			const tSkip = tools.createEl("button", { text: "Leave out" });
 			tSkip.addEventListener("click", () => { ch.skip = !ch.skip; box.toggleClass("is-skipped", ch.skip); tSkip.setText(ch.skip ? "Put back" : "Leave out"); });
 		}

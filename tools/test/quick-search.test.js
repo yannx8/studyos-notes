@@ -77,3 +77,10 @@ test("Quick search: a course's initials do not hide the notes of other courses",
 test("Quick search: properties are not searched as text, with Windows line ends too", async () => {
 	for (const eol of ["\n", "\r\n"]) assert.deepStrictEqual(await find(plain, "secretprop", eol), []);
 });
+
+test("Quick search: the excerpt keeps capitals and accents, and deep text is found", async () => {
+	const snippet = new Function("require", "window", `${src}\nreturn (raw, w) => QS_SNIPPET(raw, QS_NORM(raw).indexOf(w));`)(() => stub, {});
+	assert.strictEqual(snippet("  L’Été\n\n à  Douala", "douala"), "L’Été à Douala");
+	assert.match(snippet(`${"é ".repeat(200)}Théorème de Pythagore ${"x ".repeat(200)}`, "theoreme"), /^… ?(é )+Théorème de Pythagore .*…$/);
+	assert.deepStrictEqual(await find([{ path: "Long.md", text: `${"word ".repeat(20000)} needle` }], "needle"), ["Long"]);
+});

@@ -72,6 +72,10 @@ test("the store build only talks to Gemini and Groq, and the source has no Hivi 
 	assert.deepStrictEqual([...hosts].sort(), ["api.groq.com", "generativelanguage.googleapis.com"]);
 });
 
+test("no regex lookbehind: a syntax error on iOS before 16.4, where the plugin would not load", () => {
+	assert.doesNotMatch(main, /\(\?<[!=]/);
+});
+
 test("main.js carries the attribution of the word lists, which ship inside it", () => {
 	const head = main.slice(0, main.indexOf("const WORD_LISTS"));
 	for (const t of ["Hermit Dave", "https://creativecommons.org/licenses/by-sa/4.0/", "Changed:", "Required Notice:"]) assert.ok(head.includes(t), t);

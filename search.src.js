@@ -15,7 +15,17 @@ const QS_FIND = (text, w) => {
 		if (w.length > 3 || !(QS_ALNUM.test(text[i - 1] || "") || QS_ALNUM.test(text[i + w.length] || ""))) return i;
 	return -1;
 };
-const QS_SNIPPET = (text, at) => `…${text.slice(Math.max(0, at - 50), at + 90)}…`;
+/** The lines around position `at` of QS_NORM(raw), as written: with their capitals and accents. */
+const QS_SNIPPET = (raw, at) => {
+	let n = 0, i = 0, space = true;
+	for (; i < raw.length && n < at; i++) {
+		const c = raw[i], blank = /\s/.test(c);
+		n += blank ? (space ? 0 : 1) : c < "\x80" ? 1 : c.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().length;
+		space = blank;
+	}
+	const from = Math.max(0, i - 50), text = raw.slice(from, i + 90).replace(/\s+/g, " ").trim();
+	return `${from ? "…" : ""}${text}${i + 90 < raw.length ? "…" : ""}`;
+};
 const QS_FILTERS = [["all", "All"], ["lecture", "Lectures"], ["material", "Materials"], ["work", "Assignments & projects"], ["exam", "Exams"], ["course", "Courses"], ["note", "Notes"]];
 // Query words that say what kind of thing is wanted (French and English). kind: a material kind; group: a filter.
 const QS_INTENT = [
@@ -81,6 +91,7 @@ class QuickSearch extends QS.Modal {
 	}
 
 	key(ev) {
+		if (ev.isComposing) return; // Enter that ends a composed word (Japanese, some accents)
 		const n = this.results.length;
 		if (ev.key === "ArrowDown" && n) { ev.preventDefault(); this.select((this.sel + 1) % n); }
 		else if (ev.key === "ArrowUp" && n) { ev.preventDefault(); this.select((this.sel - 1 + n) % n); }
@@ -103,7 +114,7 @@ class QuickSearch extends QS.Modal {
 		for (const f of this.app.vault.getMarkdownFiles()) {
 			if (/^(\.|00 System\/Backups|\.trash)/.test(f.path)) continue;
 			const fm = (mc.getFileCache(f) || {}).frontmatter || {};
-			const type = String(fm.type || "note");
+			const type = String([].concat(fm.type || "note")[0] || "note").trim().toLowerCase() || "note";
 			if (type === "material") { const m = /\[\[([^|\]]+)/.exec(String(fm.file || "")); if (m) linked.add(m[1]); }
 			items.push({ file: f, type, title: String(fm.title || f.basename), course: String(fm.course_name || (type === "course" ? f.basename : "")), kind: String(fm.kind || ""), number: fm.number != null ? String(Number(fm.number)) : "", status: String(fm.status || ""), text: "" });
 		}
@@ -114,7 +125,8 @@ class QuickSearch extends QS.Modal {
 		}
 		// Text of the notes (not materials), for words that are not in a title.
 		await Promise.all(items.filter((x) => x.file.extension === "md" && x.type !== "material").map(async (x) => {
-			x.text = QS_NORM((await this.app.vault.cachedRead(x.file)).replace(QS_FRONT, "")).slice(0, 40000);
+			x.raw = (await this.app.vault.cachedRead(x.file).catch(() => "")).replace(QS_FRONT, "").slice(0, 300000);
+			x.text = QS_NORM(x.raw);
 		}));
 		for (const x of items) {
 			x.hay = QS_NORM(`${x.title} ${x.kind} ${x.course}`);
@@ -186,12 +198,12 @@ class QuickSearch extends QS.Modal {
 				else if (m && m.matches.length <= p.rest.length + 1) score += 50 + m.score * 4;
 				else if (x.text && p.rest.every((w) => x.text.includes(w))) {
 					score += 15;
-					snippet = QS_SNIPPET(x.text, x.text.indexOf(p.rest[0]));
+					snippet = [x.raw, x.text.indexOf(p.rest[0])];
 				} else continue;
 			}
 			let at = -1;
 			if (!asTyped.every((w) => QS_FIND(x.hay, w) >= 0 || (at = QS_FIND(x.text, w)) >= 0)) continue;
-			if (at >= 0 && !p.rest.length) snippet = QS_SNIPPET(x.text, at);
+			if (at >= 0 && !p.rest.length) snippet = [x.raw, at];
 			(inText ? textOnly : out).push({ x, score, snippet });
 		}
 		// A kind of thing ("exam") found only inside other notes' text: shown when there is nothing better.
@@ -220,7 +232,7 @@ class QuickSearch extends QS.Modal {
 			txt.createDiv({ cls: "sos-qs-title", text: x.title });
 			const type = x.type === "material" ? x.kind || "Material" : x.type === "note" ? x.file.parent?.path || "Note" : x.type[0].toUpperCase() + x.type.slice(1).replace("-", " ");
 			txt.createDiv({ cls: "sos-qs-meta", text: [type, x.course, x.status && x.type !== "course" ? x.status : ""].filter(Boolean).join(" · ") });
-			if (snippet) txt.createDiv({ cls: "sos-qs-snippet", text: snippet });
+			if (snippet) txt.createDiv({ cls: "sos-qs-snippet", text: QS_SNIPPET(...snippet) });
 			row.addEventListener("mousemove", () => { if (this.sel !== i) this.select(i); });
 			row.addEventListener("click", (ev) => this.openResult(this.results[i], ev.ctrlKey || ev.metaKey));
 			return row;
