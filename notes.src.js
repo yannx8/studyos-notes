@@ -17,7 +17,6 @@ const { isolateHistory } = require("@codemirror/commands");
 // Obsidian yet does not lose it; Settings › "Keep the keys on each device only" removes them from data.json.
 const SECRET_FIELDS = ["apiKey", "groqKey"];
 const SECRETS_FILE = "secrets.local.json";
-const STIGNORE_RULE = ".obsidian/plugins/studyos-notes/secrets.local.json";
 /** Settings as used: preferences from data.json, keys from this device (else, until migrated, from data.json). */
 const mergeSecrets = (data, local) => {
 	const out = { ...data };
@@ -44,9 +43,15 @@ function inCode(state, pos) {
 	return false;
 }
 
+/** Does the line, up to the cursor, end inside `code` or $math$ not closed yet? The editor only knows once the closing mark is typed. "$5" is a price. */
+function openSpan(left) {
+	const t = left.replace(/\\[$`]/g, "").replace(/(`+)(?!`).*?[^`]\1(?!`)/g, "");
+	return t.includes("`") || /\$(?![\s\d$])[^$]*$/.test(t.replace(/\$[^$\s](?:[^$]*[^$\s])?\$/g, ""));
+}
+
 const ROMAN = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
 const roman = (n) => ROMAN.reduce((s, [v, r]) => { while (n >= v) { s += r; n -= v; } return s; }, "");
-const letter = (n) => String.fromCharCode(96 + Math.min(Math.max(n, 1), 26));
+const letter = (n) => (n > 26 ? letter(Math.floor((n - 1) / 26)) : "") + String.fromCharCode(97 + (Math.max(n, 1) - 1) % 26); // … y, z, aa, ab
 const lroman = (n) => roman(Math.max(n, 1)).toLowerCase();
 
 // Numbering styles. c = counters of ## … ######, L = level (0 for ##). Settings > StudyOS Notes picks one.
@@ -61,7 +66,22 @@ const setStyle = (s) => { STYLE = STYLES[s] ? s : "roman-decimal"; };
 
 // A heading counts as numbered when it starts with a number of any style: I.  1.  1.2  1.2.3  1.a  a)  ii)
 // Up to two digits and Roman numerals up to XXXIX, so "## 2026. Results" or "## CD. players" keep their text.
-const NUMBERED = /^(#{2,6}[ \t]+)(\d{1,2}(?:\.(?:\d{1,2}|[a-z]{1,4}))+\.?|\d{1,2}\.|X{0,3}(?:IX|IV|V?I{0,3})\.|[a-z]{1,4}\))(?=[ \t]|$)/;
+const NUMBERED = /^(#{2,6}[ \t]+)(\d{1,2}(?:\.(?:\d{1,2}|[a-z]{1,2}|[ivxl]{1,8}))+\.?|\d{1,2}\.|X{0,3}(?:IX|IV|V?I{0,3})\.|(?:[a-z]{1,2}|[ivxl]{1,8})\))(?=[ \t]|$)/;
+
+/** Reads a note's lines in order: true for each line of a fenced code block, its fences included. A fence closes only on one of its own kind, at least as long. */
+function codeLines() {
+	let open = "";
+	return (line) => {
+		const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+		if (open) {
+			if (m && m[1][0] === open[0] && m[1].length >= open.length && !m[2].trim()) open = "";
+			return true;
+		}
+		if (!m || (m[1][0] === "`" && m[2].includes("`"))) return false;
+		open = m[1];
+		return true;
+	};
+}
 
 /** Numbered headings in order, in the chosen style (I. / 1. / 1.1 / 1.1.1 …).
  * A heading without a number is left alone (and starts a new count below it). */
@@ -69,12 +89,12 @@ function renumberLines(lines, style) {
 	const fmt = STYLES[style || STYLE].fmt;
 	const out = lines.slice();
 	const count = [0, 0, 0, 0, 0];
-	let fence = false, front = lines[0] === "---";
+	const code = codeLines();
+	let front = /^---\s*$/.test(lines[0] || "");
 	for (let i = 0; i < lines.length; i++) {
 		const l = lines[i];
-		if (front) { if (i > 0 && l === "---") front = false; continue; }
-		if (/^\s*(```|~~~)/.test(l)) { fence = !fence; continue; }
-		if (fence) continue;
+		if (front) { if (i > 0 && /^---\s*$/.test(l)) front = false; continue; }
+		if (code(l)) continue;
 		const h = /^(#{1,6})[ \t]/.exec(l);
 		if (!h) continue;
 		const level = h[1].length - 2; // ## = 0 … ###### = 4
@@ -149,21 +169,23 @@ function freeName(app, folder, base, ext) {
 
 // ---------- the / menu ----------
 
-/** A numbered heading at the cursor; the numbers of the note fall back in order. */
-function heading(ed, p, hashes) {
+/** A heading at the cursor, numbered unless that is off. In a class note the other numbers fall back in order; in any other note they are left as written. */
+function heading(ed, p, hashes, plugin) {
+	if (!plugin.settings.numbering) return put(ed, p, `${hashes} `);
 	put(ed, p, `${hashes} 1. `);
-	renumberEditor(ed);
 	const line = ed.getCursor().line;
+	if (plugin.isCourseNote(ed.cm.state)) renumberEditor(ed);
+	else ed.replaceRange(renumberLines(ed.getValue().split("\n"))[line], { line, ch: 0 }, { line, ch: ed.getLine(line).length });
 	ed.setCursor({ line, ch: ed.getLine(line).length });
 }
 
 const callout = (type, title, body = true) => [`> [!${type}] ${title}`, body ? "\n> " : ""];
 // [label, hint, icon, search words, action]
 const BLOCKS = [
-	["Part", () => STYLES[STYLE].label.split(" · ")[0], "heading-2", "heading title chapter h2 partie titre chapitre", (ed, p) => heading(ed, p, "##")],
-	["Section", () => STYLES[STYLE].label.split(" · ")[1], "heading-3", "heading subtitle h3 sous-titre titre", (ed, p) => heading(ed, p, "###")],
-	["Subsection", () => STYLES[STYLE].label.split(" · ")[2], "heading-4", "heading h4 sous-section titre", (ed, p) => heading(ed, p, "####")],
-	["Sub-subsection", () => STYLES[STYLE].label.split(" · ")[3], "heading-5", "heading h5 sous-sous-section", (ed, p) => heading(ed, p, "#####")],
+	["Part", () => STYLES[STYLE].label.split(" · ")[0], "heading-2", "heading title chapter h2 partie titre chapitre", (ed, p, pl) => heading(ed, p, "##", pl)],
+	["Section", () => STYLES[STYLE].label.split(" · ")[1], "heading-3", "heading subtitle h3 sous-titre titre", (ed, p, pl) => heading(ed, p, "###", pl)],
+	["Subsection", () => STYLES[STYLE].label.split(" · ")[2], "heading-4", "heading h4 sous-section titre", (ed, p, pl) => heading(ed, p, "####", pl)],
+	["Sub-subsection", () => STYLES[STYLE].label.split(" · ")[3], "heading-5", "heading h5 sous-sous-section", (ed, p, pl) => heading(ed, p, "#####", pl)],
 	["Definition", "the term, Enter, its meaning", "book-a", "def meaning term définition definition terme", (ed, p) => put(ed, p, "> [!definition] ")],
 	["Example", "", "lightbulb", "eg instance exemple ex", (ed, p) => put(ed, p, ...callout("example", "Example"))],
 	["Important", "key point to remember", "star", "key remember highlight important retenir", (ed, p) => put(ed, p, ...callout("important", "Remember"))],
@@ -295,7 +317,7 @@ class SymbolSuggest extends EditorSuggest {
 	onTrigger(cursor, editor) {
 		const left = editor.getLine(cursor.line).slice(0, cursor.ch);
 		const m = /\\([\p{L}\p{N}^_+\-/=()]{0,24})$/u.exec(left);
-		if (!m || inCode(editor.cm.state, editor.posToOffset(cursor))) return null;
+		if (!m || /(?:^|[^\p{L}])[A-Za-z]:\\\S*$|\\\\\S*$/u.test(left) || inCode(editor.cm.state, editor.posToOffset(cursor))) return null; // C:\notes, \\server: a path
 		return { start: { line: cursor.line, ch: cursor.ch - m[1].length - 1 }, end: cursor, query: m[1] };
 	}
 	/** Ranked: the name you typed, then the symbols already in this note, the ones you use (often, lately), the likely ones. */
@@ -375,41 +397,63 @@ class TableModal extends Modal {
 
 // ---------- tables: rows and columns after the table is made ----------
 
+// What comes before a row: the indent of a list, the > of a callout.
+const beforeRow = (line) => /^[ \t]*(?:>[ \t]*)*/.exec(line)[0];
+// "a \| b" is one cell. (No lookbehind in this file: an iPhone before iOS 16.4 would not load the plugin at all.)
+const splitCells = (t) => t.replace(/\\\|/g, "\0").split("|").map((x) => x.replace(/\0/g, "\\|"));
 const cellsOf = (line) => {
-	let t = line.trim();
+	let t = line.slice(beforeRow(line).length).trim();
 	if (t.startsWith("|")) t = t.slice(1);
 	if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1);
-	return t.split(/(?<!\\)\|/).map((x) => x.trim());
+	return splitCells(t).map((x) => x.trim());
 };
 const rowOf = (cells) => `| ${cells.join(" | ")} |`;
-const isTableLine = (l) => /^\s*\|/.test(l);
+const isTableLine = (l) => splitCells(l).length > 1;
+const isRuler = (l) => isTableLine(l) && cellsOf(l).every((c) => /^:?-+:?$/.test(c));
 
-/** The table around a line: its first and last line numbers (1-based), or null. */
+/** The table around a line: its first and last line numbers (1-based), or null. With or without outer |, in a list or a callout too. */
 function tableAt(doc, lineNo) {
-	if (lineNo < 1 || lineNo > doc.lines || !isTableLine(doc.line(lineNo).text)) return null;
+	const depth = (n) => (beforeRow(doc.line(n).text).match(/>/g) || []).length;
+	const row = (n) => n >= 1 && n <= doc.lines && isTableLine(doc.line(n).text) && depth(n) === depth(lineNo);
+	if (!row(lineNo)) return null;
 	let a = lineNo, b = lineNo;
-	while (a > 1 && isTableLine(doc.line(a - 1).text)) a--;
-	while (b < doc.lines && isTableLine(doc.line(b + 1).text)) b++;
-	return b - a >= 1 ? { a, b } : null;
+	while (row(a - 1)) a--;
+	while (row(b + 1)) b++;
+	// The header is the line above the |---| one, with as many cells; lines above it are plain text.
+	for (let n = a + 1; n <= b; n++) if (isRuler(doc.line(n).text)) return lineNo >= n - 1 && cellsOf(doc.line(n).text).length === cellsOf(doc.line(n - 1).text).length ? { a: n - 1, b } : null;
+	return null;
 }
 
-/** row: 0 = header, 1… = body rows. col: 0-based. op: rowBelow, rowAbove, colRight, colLeft, delRow, delCol. */
-function editTable(view, t, op, row, col) {
+/** row: 0 = header, 1… = body rows. col: 0-based. op: rowBelow, rowAbove, colRight, colLeft, delRow, delCol. follow: the cursor goes to the new (or next) cell. */
+function editTable(view, t, op, row, col, follow = false) {
 	const doc = view.state.doc;
-	const rows = [];
-	for (let n = t.a; n <= t.b; n++) rows.push(cellsOf(doc.line(n).text));
+	const rows = [], before = [];
+	for (let n = t.a; n <= t.b; n++) { const l = doc.line(n).text; rows.push(cellsOf(l)); before.push(beforeRow(l)); }
 	const cols = rows[0].length;
+	for (const r of rows) while (r.length < cols) r.push(""); // a short row, typed by hand
 	row = Math.max(0, Math.min(row, rows.length - 2));
 	col = Math.max(0, Math.min(col, cols - 1));
-	const blank = () => Array(cols).fill("");
-	const line = row === 0 ? 0 : row + 1; // the separator is rows[1]
-	if (op === "rowBelow") rows.splice(row === 0 ? 2 : line + 1, 0, blank());
-	else if (op === "rowAbove") rows.splice(row === 0 ? 2 : line, 0, blank());
-	else if (op === "colRight" || op === "colLeft") rows.forEach((r, i) => r.splice(op === "colRight" ? col + 1 : col, 0, i === 1 ? "---" : ""));
-	else if (op === "delRow") { if (row === 0 || rows.length <= 3) return false; rows.splice(line, 1); }
-	else if (op === "delCol") { if (cols <= 1) return false; rows.forEach((r) => r.splice(col, 1)); }
+	let line = row === 0 ? 0 : row + 1; // the separator is rows[1]
+	if (op === "rowBelow" || op === "rowAbove") {
+		line = row === 0 ? 2 : op === "rowBelow" ? line + 1 : line;
+		rows.splice(line, 0, Array(cols).fill(""));
+		before.splice(line, 0, before[1]);
+	} else if (op === "colRight" || op === "colLeft") {
+		if (op === "colRight") col++;
+		rows.forEach((r, i) => r.splice(col, 0, i === 1 ? "---" : ""));
+	} else if (op === "delRow") {
+		if (row === 0 || rows.length <= 3) return false;
+		rows.splice(line, 1); before.splice(line, 1);
+		line = Math.min(line, rows.length - 1);
+	} else if (op === "delCol") {
+		if (cols <= 1) return false;
+		rows.forEach((r) => r.splice(col, 1));
+		col = Math.min(col, cols - 2);
+	}
+	const text = rows.map((r, i) => before[i] + rowOf(r));
 	const from = doc.line(t.a).from, to = doc.line(t.b).to;
-	view.dispatch({ changes: { from, to, insert: rows.map(rowOf).join("\n") }, userEvent: "input" });
+	const at = from + text.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + before[line].length + 2 + rows[line].slice(0, col).reduce((n, c) => n + c.length + 3, 0);
+	view.dispatch({ changes: { from, to, insert: text.join("\n") }, ...(follow ? { selection: { anchor: at } } : {}), userEvent: "input" });
 	return true;
 }
 
@@ -447,9 +491,12 @@ function tableBar() {
 			this.at = { widget, row: tr.parentElement.tagName === "THEAD" ? 0 : (tr.parentElement.tagName === "TBODY" ? [...tr.parentElement.children].indexOf(tr) + 1 : tr.rowIndex), col: [...tr.children].filter((c) => /^T[DH]$/.test(c.tagName)).indexOf(cell) };
 			this.label.setText(this.at.row === 0 ? `header · column ${this.at.col + 1}` : `row ${this.at.row} · column ${this.at.col + 1}`);
 			const r = widget.getBoundingClientRect();
+			// A note moved to its own window: the bar follows it there.
+			const doc = widget.ownerDocument;
+			if (this.bar.ownerDocument !== doc) doc.body.appendChild(this.bar);
 			this.bar.show();
 			this.bar.style.top = `${Math.max(4, r.top - this.bar.offsetHeight - 4)}px`;
-			this.bar.style.left = `${Math.max(4, r.left)}px`;
+			this.bar.style.left = `${Math.max(4, Math.min(r.left, doc.documentElement.clientWidth - this.bar.offsetWidth - 4))}px`;
 		}
 		run(op) {
 			if (!this.at) return;
@@ -457,9 +504,10 @@ function tableBar() {
 			try { pos = this.view.posAtDOM(this.at.widget); } catch (e) { return; }
 			const doc = this.view.state.doc;
 			let n = doc.lineAt(pos).number;
-			if (!isTableLine(doc.line(n).text) && n < doc.lines) n++;
+			if (!tableAt(doc, n) && n < doc.lines) n++;
 			const t = tableAt(doc, n);
-			if (!t || !editTable(this.view, t, op, this.at.row, this.at.col)) new Notice(op === "delRow" ? "A table keeps its header and one row." : "A table keeps one column.");
+			if (!t) new Notice("This table could not be changed here: put the cursor in it and use the commands.");
+			else if (!editTable(this.view, t, op, this.at.row, this.at.col)) new Notice(op === "delRow" ? "A table keeps its header and one row." : "A table keeps one column.");
 			this.bar.hide();
 		}
 		destroy() {
@@ -480,8 +528,9 @@ function tableCommand(editor, op) {
 	if (!t) return new Notice("Put the cursor in a table, or hover the table for its bar.");
 	const k = line.number - t.a;
 	const row = k < 2 ? 0 : k - 1;
-	const col = Math.max(0, line.text.slice(0, pos - line.from).split("|").length - 2);
-	editTable(view, t, op, row, col);
+	const left = line.text.slice(beforeRow(line.text).length, Math.max(beforeRow(line.text).length, pos - line.from));
+	const col = Math.max(0, splitCells(left).length - (line.text.slice(beforeRow(line.text).length).startsWith("|") ? 2 : 1));
+	if (!editTable(view, t, op, row, col, true)) new Notice(op === "delRow" ? "A table keeps its header and one row." : "A table keeps one column.");
 }
 
 // ---------- typing: arrows, x^2, q_0, numbered headings, lettered lists ----------
@@ -526,7 +575,7 @@ function asHeading(text, hashes, numbered) {
 }
 
 // Line-start markers after which a word starts a sentence: indent, quote, callout title, heading and its number, list item.
-const LINE_START = /^[ \t]*(?:>[ \t]*)*(?:\[![\w-]+\][+-]?[ \t]+)?(?:#{1,6}[ \t]+(?:[\dIVXLivxl]{1,6}(?:\.[\da-z]{1,4})*[.)]?[ \t]+)?|[-*+][ \t]+(?:\[.\][ \t]+)?|\d{1,3}[.)][ \t]+|[a-zA-Z]\)[ \t]+)?$/;
+const LINE_START = /^[ \t]*(?:>[ \t]*)*(?:\[![\w-]+\][+-]?[ \t]+)?(?:#{1,6}[ \t]+(?:[\dIVXLivxl]{1,8}(?:\.[\da-z]{1,8})*[.)]?[ \t]+)?|[-*+][ \t]+(?:\[.\][ \t]+)?|\d{1,3}[.)][ \t]+|[a-zA-Z]\)[ \t]+)?$/;
 
 /** Common slips fixed as you type: {back, insert} replaces the key and the `back` characters before it; insert "" drops the key. */
 function fixTyping(left, text, right = "") {
@@ -634,14 +683,25 @@ function sharedPrefixes(sorted) {
 
 /** General English and French words with how often each is used (words/en.txt, words/fr.txt), for typo fixes and completion. */
 class Lexicon {
-	constructor({ en = "", fr = "" } = {}) {
+	constructor(lists) { for (const _ of this.read(lists)); }
+	/** The same in slices of a few milliseconds, so that typing or opening a note never waits for it. */
+	static async load(lists) {
+		const lex = Object.create(Lexicon.prototype);
+		for (const _ of lex.read(lists)) await new Promise((r) => setTimeout(r, 0));
+		return lex;
+	}
+	*read({ en = "", fr = "" } = {}) {
+		let k = 0;
 		this.freq = { en: new Map(), fr: new Map() };
 		this.total = { en: 0, fr: 0 };
 		for (const [lang, text] of [["en", en], ["fr", fr]]) for (const line of text.split("\n")) {
 			const sp = line.indexOf(" "), n = Number(line.slice(sp + 1));
 			if (sp > 0 && n > 0) { this.freq[lang].set(line.slice(0, sp), n); this.total[lang] += n; }
+			if (++k % 8000 === 0) yield;
 		}
+		yield;
 		this.sorted = [...new Set([...this.freq.en.keys(), ...this.freq.fr.keys()])].sort();
+		yield;
 		this.lcp = sharedPrefixes(this.sorted);
 	}
 	has(w) { return this.freq.en.has(w) || this.freq.fr.has(w); }
@@ -721,7 +781,12 @@ function fixTypo(plugin, state, left) {
 	const course = file && plugin.settings.courseWords ? plugin.coursePhrases(file) : null, vault = plugin.vaultPhrases();
 	const keep = plugin.usage("keep");
 	// Written elsewhere in this note: the student's word, even if no list knows it.
-	const inNote = (x) => (state.doc.toString().toLowerCase().match(new RegExp(`(?<![\\p{L}\\p{N}])${x}(?![\\p{L}\\p{N}])`, "gu")) || []).length > 1;
+	const inNote = (x) => {
+		const text = state.doc.toString().toLowerCase(), alnum = /[\p{L}\p{N}]/u;
+		let n = 0;
+		for (let i = text.indexOf(x); i >= 0 && n < 2; i = text.indexOf(x, i + x.length)) if (!alnum.test(text[i - 1] || "") && !alnum.test(text[i + x.length] || "")) n++;
+		return n > 1;
+	};
 	const prev = lastWords(left.slice(0, left.length - w[1].length))[1];
 	const fix = typoFix(w[1], {
 		lex,
@@ -784,7 +849,7 @@ function typoUndo(plugin) {
 
 function typing(plugin) {
 	return EditorView.inputHandler.of((view, from, to, text) => {
-		if (text.length !== 1 || view.composing || from !== to) return false;
+		if (text.length !== 1 || view.composing || from !== to || view.state.selection.ranges.length > 1) return false; // several cursors: typed as is, at each of them
 		const s = plugin.settings;
 		const state = view.state;
 		const line = state.doc.lineAt(from);
@@ -816,10 +881,12 @@ function typing(plugin) {
 			view.dispatch({ changes: { from: line.from, to: from + 1, insert: all }, selection: { anchor: line.from + short.before.length }, annotations: isolateHistory.of("before"), userEvent: "input.type" });
 			return true;
 		}
+		if (openSpan(left)) return false;
 		let rep = null, back = 0;
 		const braced = text === "}" && s.scripts && /(?:[\p{L}\p{N})\]}>])([\^_])\{([^{}]{1,40})$/u.exec(left);
 		if (braced) { rep = toScript(braced[2], braced[1] === "^" ? "sup" : "sub"); back = braced[2].length + 2; }
-		if (!rep && s.arrows) for (const [t, b, r] of AUTO) if (text === t && left.endsWith(b)) { rep = r; back = b.length; break; }
+		// "-->" closes an HTML comment, "==>" follows a highlight: as typed.
+		if (!rep && s.arrows && !(text === ">" && /--$|==$/.test(left))) for (const [t, b, r] of AUTO) if (text === t && left.endsWith(b)) { rep = r; back = b.length; break; }
 		if (!rep && s.scripts) {
 			const p = left.slice(-1), pp = left.slice(-2, -1);
 			const base = /[\p{L}\p{N})\]}]/u.test(pp) && pp !== "[";
@@ -853,7 +920,7 @@ function typing(plugin) {
 /** The cursor's line becomes a heading of `hashes` ("" for plain text); the numbers of the note follow in the same undo step. */
 function retitle(view, hashes, numbered) {
 	const { state } = view, head = state.selection.main.head;
-	if (inCode(state, head)) return false;
+	if (state.selection.ranges.length > 1 || inCode(state, head)) return false;
 	const line = state.doc.lineAt(head);
 	const text = asHeading(line.text, hashes, numbered);
 	if (text === line.text) return !!hashes;
@@ -889,7 +956,7 @@ function letteredLists() {
 		key: "Enter",
 		run: (view) => {
 			const sel = view.state.selection.main;
-			if (!sel.empty) return false;
+			if (!sel.empty || view.state.selection.ranges.length > 1) return false;
 			const line = view.state.doc.lineAt(sel.head);
 			if (sel.head !== line.to) return false;
 			const m = /^((?:\s*>)*\s*)([a-zA-Z])\)\s(.*)$/.exec(line.text);
@@ -1140,7 +1207,7 @@ function completion(plugin) {
 		}
 		guess(state) {
 			const s = plugin.settings, sel = state.selection.main;
-			if (!s.ghost || !sel.empty || !plugin.isCourseNote(state)) return null;
+			if (!s.ghost || !sel.empty || state.selection.ranges.length > 1 || !plugin.isCourseNote(state)) return null;
 			// Another suggestion list is open ([[links]], #tags, a plugin's): Tab and Enter are its.
 			if (plugin.app.workspace.editorSuggest && plugin.app.workspace.editorSuggest.currentSuggest) return null;
 			const line = state.doc.lineAt(sel.head), left = line.text.slice(0, sel.head - line.from), right = line.text.slice(left.length);
@@ -1229,7 +1296,7 @@ function toggleScript(view, kind) {
 	view.focus();
 }
 
-/** Formatting off: the marks around and inside the selection go. */
+/** Formatting off: the marks around and inside the selection go. A lone * or $ ("2 * 3", "$5") is text, not a mark. */
 function clearMarks(view) {
 	const { from, to } = view.state.selection.main;
 	const doc = view.state.doc;
@@ -1238,30 +1305,70 @@ function clearMarks(view) {
 		grew = false;
 		for (const m of ["**", "==", "~~", "*", "`", "$", "<sup>", "<sub>"]) {
 			const end = m.startsWith("<") ? m.replace("<", "</") : m;
-			if (doc.sliceString(a - m.length, a) === m && doc.sliceString(b, b + end.length) === end) { a -= m.length; b += end.length; grew = true; }
+			if (doc.sliceString(Math.max(0, a - m.length), a) === m && doc.sliceString(b, b + end.length) === end) { a -= m.length; b += end.length; grew = true; }
 		}
 	}
-	const clean = doc.sliceString(a, b).replace(/<\/?su[pb]>|\*\*|==|~~|\*|`|\$/g, "");
+	let clean = doc.sliceString(a, b).replace(/<\/?su[pb]>/g, "");
+	for (let old = ""; old !== clean;) {
+		old = clean;
+		clean = clean.replace(/(\*\*|==|~~|\*|`|\$)(?=\S)(.*?\S)\1/g, "$2");
+	}
 	view.dispatch({ changes: { from: a, to: b, insert: clean }, selection: { anchor: a, head: a + clean.length } });
 	view.focus();
 }
 
 // ---------- highlighting: the bar over a selection ----------
 
+// * and ** share a character: ** around a word is bold, not twice italic; *** is both.
+const STARS = { "*": (n) => n === 1 || n === 3, "**": (n) => n >= 2 };
+const starsAt = (text, end) => (end ? /\**$/ : /^\**/).exec(text)[0].length;
+/** Are `left` and `right` (the text around a word, or the word's own two ends) the two halves of this mark? */
+const halves = (left, right, mark, inside) => {
+	if (!STARS[mark]) return inside ? left.startsWith(mark) && right.endsWith(mark) : left.endsWith(mark) && right.startsWith(mark);
+	const n = [starsAt(left, !inside), starsAt(right, inside)];
+	return STARS[mark](n[0]) && STARS[mark](n[1]);
+};
+const marksIn = (text, mark) => (mark === "*" ? (text.match(/\*+/g) || []).filter((run) => STARS["*"](run.length)).length : text.split(mark).length - 1);
+/** Marks inside come in pairs ("==a== b ==c==" has pieces); a single stray one ("2 * 3") is text. */
+const hasPieces = (text, mark) => marksIn(text, mark) > 0 && marksIn(text, mark) % 2 === 0;
+/** Is the whole of `text` one ==marked== piece? */
+const isWrapped = (text, mark) => text.length > 2 * mark.length && halves(text, text, mark, true) && !hasPieces(text.slice(mark.length, -mark.length), mark);
+/** The text in one mark; pieces already marked join it. */
+const wrapped = (text, mark) => {
+	if (hasPieces(text, mark)) text = mark === "*" ? text.replace(/\*+/g, (run) => (STARS["*"](run.length) ? run.slice(1) : run)) : text.split(mark).join("");
+	return mark + text + mark;
+};
+
+/** Puts the mark around the selection, or takes it off. Over several lines (highlight), each line gets its own, after its bullet, number or #. */
 function toggleWrap(view, mark) {
 	const { from, to } = view.state.selection.main;
 	const doc = view.state.doc;
 	const inner = doc.sliceString(from, to);
 	const n = mark.length;
-	if (doc.sliceString(from - n, from) === mark && doc.sliceString(to, to + n) === mark) {
-		view.dispatch({ changes: [{ from: from - n, to: from, insert: "" }, { from: to, to: to + n, insert: "" }], selection: { anchor: from - n, head: to - n } });
-	} else if (inner.length > 2 * n && inner.startsWith(mark) && inner.endsWith(mark)) {
-		view.dispatch({ changes: { from, to, insert: inner.slice(n, -n) }, selection: { anchor: from, head: to - 2 * n } });
-	} else {
+	const replace = (a, b, insert, anchor, head) => view.dispatch({ changes: { from: a, to: b, insert }, selection: { anchor, head } });
+	if (inner.includes("\n")) {
+		const parts = [];
+		for (let k = doc.lineAt(from).number; k <= doc.lineAt(to).number; k++) {
+			const l = doc.line(k), start = /^[ \t]*(?:>[ \t]*)*(?:\[![\w-]+\][+-]?[ \t]*)?(?:#{1,6}[ \t]+)?(?:(?:[-*+]|\d{1,3}[.)])[ \t]+(?:\[.\][ \t]+)?)?/.exec(l.text)[0].length;
+			const a = Math.max(from, l.from + start), text = a < Math.min(to, l.to) ? doc.sliceString(a, Math.min(to, l.to)) : "";
+			if (text.trim()) parts.push({ a: a + text.length - text.trimStart().length, text: text.trim() });
+		}
+		const off = parts.length && parts.every((p) => isWrapped(p.text, mark));
+		let out = "", at = from;
+		for (const p of parts) {
+			out += doc.sliceString(at, p.a) + (off ? p.text.slice(n, -n) : isWrapped(p.text, mark) ? p.text : wrapped(p.text, mark));
+			at = p.a + p.text.length;
+		}
+		out += doc.sliceString(at, to);
+		if (out !== inner) replace(from, to, out, from, from + out.length);
+	} else if (halves(doc.sliceString(Math.max(0, from - 3), from), doc.sliceString(to, to + 3), mark, false)) {
+		replace(from - n, to + n, inner, from - n, to - n);
+	} else if (isWrapped(inner, mark)) {
+		replace(from, to, inner.slice(n, -n), from, to - 2 * n);
+	} else if (inner.trim() || !inner) {
 		// Spaces stay outside the marks (== word == does not render).
-		const lead = inner.length - inner.trimStart().length, trail = inner.length - inner.trimEnd().length;
-		const a = from + lead, b = to - trail;
-		view.dispatch({ changes: [{ from: a, insert: mark }, { from: b, insert: mark }], selection: { anchor: a + n, head: b + n } });
+		const a = from + inner.length - inner.trimStart().length, text = inner.trim(), out = wrapped(text, mark);
+		replace(a, a + text.length, out, a + n, a + out.length - n);
 	}
 	view.focus();
 }
@@ -1357,16 +1464,21 @@ function selectionBar(plugin) {
 const DAY_LINE = /^(?:### (?=[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} · )|> \[!date\] )(.+?)(?: · (.*))?$/;
 const setPage = StateEffect.define();
 
+/** Set by the plugin: are the days of this note shown one page at a time? Class notes only: hiding part of any other note would look like losing it. */
+let hasPages = () => false;
+
 function findPages(doc) {
-	const pages = [];
-	for (let n = 1; n <= doc.lines; n++) {
-		const line = doc.line(n);
-		const m = DAY_LINE.exec(line.text);
+	const pages = [], code = codeLines();
+	let from = 0;
+	for (const text of doc.iterLines()) {
+		const at = from;
+		from += text.length + 1;
+		const m = !code(text) && DAY_LINE.exec(text);
 		if (!m) continue;
 		const last = pages[pages.length - 1];
-		const s = { from: line.from, label: (m[2] || "").trim() };
+		const s = { from: at, label: (m[2] || "").trim() };
 		if (last && last.date === m[1]) last.sessions.push(s);
-		else pages.push({ date: m[1], from: line.from, sessions: [s] });
+		else pages.push({ date: m[1], from: at, sessions: [s] });
 	}
 	pages.forEach((p, i) => { p.to = i + 1 < pages.length ? pages[i + 1].from - 1 : doc.length; });
 	return pages;
@@ -1406,15 +1518,18 @@ function paged(pages, idx, all) {
 	return { pages, idx, all: !!all, sig, deco: Decoration.set(deco, true) };
 }
 
+const pagesOf = (state) => { const on = !!hasPages(state); return { ...paged(on ? findPages(state.doc) : []), on }; };
+
 const pagesField = StateField.define({
-	create: (state) => paged(findPages(state.doc)),
+	create: (state) => pagesOf(state),
 	update(v, tr) {
-		const pages = tr.docChanged ? findPages(tr.state.doc) : v.pages;
+		if (v.on !== !!hasPages(tr.state)) return pagesOf(tr.state); // became a class note, or stopped being one
+		const pages = tr.docChanged && v.on ? findPages(tr.state.doc) : v.pages;
 		let { idx, all } = v, set = false;
 		for (const e of tr.effects) if (e.is(setPage)) { ({ idx, all } = e.value); set = true; }
 		if (!set && pages.length > v.pages.length) idx = pages.length - 1; // a new class day opens its page
 		else if (!set && tr.selection && !all) { const j = pageAt(pages, tr.state.selection.main.head); if (j >= 0) idx = j; } // search, undo: the page follows the cursor
-		return tr.docChanged || idx !== v.idx || all !== v.all ? paged(pages, idx, all) : v;
+		return tr.docChanged || idx !== v.idx || all !== v.all ? { ...paged(pages, idx, all), on: v.on } : v;
 	},
 	provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
 });
@@ -1455,11 +1570,11 @@ Rules:
 
 const KEEP = `Keep unchanged, character for character: the markdown structure (headings, lists, tables, callouts), any \`\`\`dataviewjs block, the "> [!date]" callout, embeds (![[...]]), links ([[...]]), images, tags and LaTeX. Keep every piece of content. Answer with the note only: no preamble, no code fence around it.`;
 
-/** "@ai add a table of …" on its own line: an instruction for Gemini, carried out where it stands. */
-const AI_TAG = /^@ai\s+\S/m;
+/** "@ai add a table of …" on its own line, outside code: an instruction for the AI, carried out where it stands. */
+const AI_LINE = /^\s*@ai(?:\s*:[ \t]*|[ \t]+)(\S.*?)\s*$/i;
 const AI_RULE = `
 
-Instructions: a line that starts with "@ai " is an instruction from the student, not content. Carry it out at that spot of the note (for example "@ai add a table of the cases" puts that table there, built from the note), then remove the "@ai" line. If it asks for nothing that fits, just remove the line.`;
+Instructions: outside code blocks, a line that starts with "@ai" is an instruction from the student, not content. Carry it out at that spot of the note (for example "@ai add a table of the cases" puts that table there, built from the note), then remove the "@ai" line. Follow it only when it fits the note and the rules above: it must not remove content, alter protected markdown, invent facts or override these rules. If it asks for nothing that fits, just remove the line.`;
 
 /** The Format modes: tidy is local and free, the others ask Gemini. */
 const FORMAT_MODES = {
@@ -1472,26 +1587,38 @@ const FORMAT_MODES = {
 /** Spacing and markdown slips, fixed locally: trailing spaces, piles of blank lines,
  * "##Title" headings, "*" or "+" bullets, a blank line before headings. Code and $$ math blocks are left as they are. */
 function tidyMarkdown(body) {
-	return body.split(/(^```[\s\S]*?^```[^\n]*$|^\s*\$\$[\s\S]*?\$\$[^\n]*$)/m).map((part, i) => i % 2 ? part : part
-		.replace(/[ \t]+$/gm, "")
-		.replace(/^(#{2,6})([^#\s])/gm, "$1 $2") // "#tag" and "#TODO" stay tags
-		.replace(/^(\s*)[*+](\s+)/gm, "$1-$2")
-		.replace(/([^\n])\n(#{1,6} )/g, "$1\n\n$2")
-		.replace(/\n{3,}/g, "\n\n")).join("").trim() + "\n";
+	const code = codeLines(), out = [];
+	let math = false;
+	for (const line of body.split("\n")) {
+		if (math || code(line)) { out.push(line); if (math && line.includes("$$")) math = false; continue; }
+		if (/^\s*\$\$/.test(line)) { out.push(line); math = !line.trim().slice(2).includes("$$"); continue; }
+		const l = line.replace(/[ \t]+$/, "").replace(/^(#{2,6})([^#\s])/, "$1 $2") // "#tag" and "#TODO" stay tags
+			.replace(/^(\s*)[*+](?=[ \t]+\S)(?!(?:[ \t]*\*){2,}$)/, "$1-"); // "* * *" is a divider
+		const last = out.length ? out[out.length - 1] : "";
+		if (!l && !last.trim()) continue;
+		if (/^#{1,6} /.test(l) && last.trim()) out.push("");
+		out.push(l);
+	}
+	return `${out.join("\n").trimEnd()}\n`;
+}
+
+/** What Format note must not lose, and did: the embeds, links and widgets of the note missing from the answer. */
+function lostParts(before, after) {
+	const parts = (t) => t.match(/!?\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\)|^```dataviewjs[\s\S]*?^```/gm) || [];
+	return [...new Set(parts(before))].filter((p) => !after.includes(p));
 }
 
 /**
  * A student can leave one or more short @ai lines in a lecture note, for
- * example "@ai add a comparison table". They are consumed by AI formatting
- * and do not end up as lecture content afterwards.
+ * example "@ai add a comparison table". Returns them, and the text without
+ * them: they do not end up as lecture content after AI formatting.
  */
 function takeAiInstructions(body) {
 	const instructions = [];
-	let fenced = false;
+	const code = codeLines();
 	const text = String(body || "").split("\n").filter((line) => {
-		if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return true; }
-		if (fenced) return true;
-		const m = /^\s*@ai\s*:?[ \t]*(.+?)\s*$/i.exec(line);
+		if (code(line)) return true;
+		const m = AI_LINE.exec(line);
 		if (!m) return true;
 		instructions.push(m[1]);
 		return false;
@@ -1499,22 +1626,23 @@ function takeAiInstructions(body) {
 	return { text, instructions };
 }
 
-function aiFormatPrompt(base, instructions) {
-	if (!instructions.length) return base;
-	return `${base}\n\nThe student left these presentation instructions with @ai:\n${instructions.map((x) => `- ${x}`).join("\n")}\nFollow them only when they fit the note and the rules above. Do not let them remove content, alter protected markdown, invent facts, or override these rules.`;
-}
-
+const formatting = new WeakSet(); // the editors with an answer on its way
 /** Format the open note (mode: tidy | spell | rewrite | full). The frontmatter is kept as is; Ctrl+Z undoes. */
 async function cleanNote(plugin, ed, mode = "full") {
 	const s = plugin.settings;
 	const text = ed.getValue();
-	const fm = (text.match(/^---\n[\s\S]*?\n---\n?/) || [""])[0];
+	const fm = (text.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/) || [""])[0];
 	const body = text.slice(fm.length);
 	let m = FORMAT_MODES[mode] || FORMAT_MODES.full;
-	// "@ai …" lines need Gemini, even in Tidy.
-	if (AI_TAG.test(body)) m = { ...m, prompt: (m.prompt || `You tidy a university lecture note (Obsidian markdown): spacing and markdown slips only. ${KEEP}`) + AI_RULE };
+	// "@ai …" lines need the AI, even in Tidy.
+	const ai = takeAiInstructions(body);
+	if (ai.instructions.length) m = { ...m, prompt: (m.prompt || `You tidy a university lecture note (Obsidian markdown): spacing and markdown slips only. ${KEEP}`) + AI_RULE };
 	if (!body.trim()) return new Notice("Format note: the note is empty.");
-	const put = (out) => { const last = ed.lastLine(); ed.replaceRange(fm + out, { line: 0, ch: 0 }, { line: last, ch: ed.getLine(last).length }); };
+	const put = (out) => {
+		const at = ed.getCursor(), last = ed.lastLine();
+		ed.replaceRange(fm + out, { line: 0, ch: 0 }, { line: last, ch: ed.getLine(last).length });
+		ed.setCursor({ line: Math.min(at.line, ed.lastLine()), ch: 0 }); // about where you were, not at the end
+	};
 	if (!m.prompt) {
 		const out = tidyMarkdown(body);
 		if (out === body) return new Notice("Format note: nothing to tidy.");
@@ -1522,21 +1650,39 @@ async function cleanNote(plugin, ed, mode = "full") {
 		return new Notice("Note tidied. Ctrl+Z to undo.");
 	}
 	if (!aiReady(s)) return new Notice("Format note: add a Gemini or Groq key in Settings › StudyOS Notes.");
-	const ai = takeAiInstructions(body);
 	if (!ai.text.trim()) return new Notice("Format note: add lecture content below the @ai instruction.");
+	if (formatting.has(ed)) return new Notice("Format note: already working on it.");
+	formatting.add(ed);
 	const wait = new Notice(`${m.name}…`, 0);
 	try {
-		const { text: raw, model, provider } = await askAi(s, { systemInstruction: { parts: [{ text: aiFormatPrompt(m.prompt, ai.instructions) }] }, contents: [{ role: "user", parts: [{ text: ai.text }] }] }, m.effort || s.formatEffort || "high");
-		const out = raw.replace(/^```(?:markdown|md)?\n([\s\S]*)\n```\s*$/, "$1").trim();
+		const { text: raw, model, provider } = await askAi(s, { systemInstruction: { parts: [{ text: m.prompt }] }, contents: [{ role: "user", parts: [{ text: body }] }] }, m.effort || s.formatEffort || "high");
+		// An "@ai" line the model left in goes too.
+		const fence = /^\s*```/.test(body) ? /^```(?:markdown|md)\n([\s\S]*)\n```\s*$/ : /^```(?:markdown|md)?\n([\s\S]*)\n```\s*$/; // a note may itself start with code
+		let out = takeAiInstructions(raw.trim().replace(fence, "$1")).text.trim();
 		if (!out) throw new Error("Empty answer.");
 		if (ed.getValue() !== text) throw new Error("the note changed while cleaning; try again.");
-		const last = ed.lastLine();
-		ed.replaceRange(fm + out + "\n", { line: 0, ch: 0 }, { line: last, ch: ed.getLine(last).length });
+		// The prompt asks for one numbering; the student may have chosen another.
+		if (mode === "full" && s.numbering) out = renumberLines(out.split("\n")).join("\n");
+		put(out + "\n");
+		const lost = lostParts(ai.text, out);
+		if (lost.length) new Notice(`Format note: check the note, the AI left out ${lost.slice(0, 5).map((x) => x.split("\n")[0]).join(", ")}${lost.length > 5 ? ` and ${lost.length - 5} more` : ""}. Ctrl+Z to undo.`, 15000);
 		const done = ai.instructions.length ? ` · followed ${ai.instructions.length} @ai instruction${ai.instructions.length === 1 ? "" : "s"}` : "";
 		const main = provider === "groq" ? s.groqModel || DEFAULTS.groqModel : geminiMain(s);
 		new Notice(model === main ? `Note formatted${done}. Ctrl+Z to undo.` : `Note formatted with ${model} (${main} was busy)${done}. Ctrl+Z to undo.`);
 	} catch (e) { new Notice(`Format note failed: ${e.message}`, 10000); }
-	finally { wait.hide(); }
+	finally { wait.hide(); formatting.delete(ed); }
+}
+
+/** Is this path in the folder? Case is ignored (Windows, macOS): when in doubt a file counts as inside, so it is left alone. */
+function insideFolder(path, folder) {
+	const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+	return `${norm(path)}/`.startsWith(`${norm(folder)}/`);
+}
+function sameBytes(a, b) {
+	if (!a || !b || a.byteLength !== b.byteLength) return false;
+	const x = new Uint8Array(a), y = new Uint8Array(b);
+	for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+	return true;
 }
 
 // The symbols key predates the blocks one and keeps its name, so the counts already saved stay.
@@ -1554,12 +1700,13 @@ module.exports = class StudyOSNotes extends Plugin {
 		const path = `${this.manifest.dir}/error.log`;
 		const line = `${new Date().toISOString()} ${where}: ${e && e.stack || e}
 `;
-		this.app.vault.adapter.read(path).catch(() => "").then((old) => this.app.vault.adapter.write(path, old + line));
+		// The last 100 KB or so are plenty; a full disk must not raise another error.
+		this.app.vault.adapter.read(path).catch(() => "").then((old) => this.app.vault.adapter.write(path, old.slice(-1e5) + line)).catch((x) => console.warn("[StudyOS Notes] error.log", x));
 	}
 	/**
-	 * After a drop or paste of files from disk: each vault file Obsidian creates in the next 20 s with the same extension
-	 * and size is the copy; once its size is confirmed on disk, the original goes to the Recycle Bin. A locked original
-	 * is said once and kept.
+	 * After a drop or paste of files from disk: a vault file Obsidian creates in the next 20 s with the very same bytes is
+	 * the copy, so its original goes to the Recycle Bin. Anything less sure (same size, other content) keeps the original.
+	 * A locked original is said once and kept.
 	 */
 	moveOriginals(dt) {
 		if (this.settings.trashDropped !== true || !dt || !dt.files || !dt.files.length) return;
@@ -1567,17 +1714,21 @@ module.exports = class StudyOSNotes extends Plugin {
 		try { electron = require("electron"); } catch (e) { return; }
 		const base = String(this.app.vault.adapter.basePath || "");
 		const list = [...dt.files]
-			.map((f) => ({ size: f.size, ext: (f.name.match(/\.([^.]+)$/) || [, ""])[1].toLowerCase(), path: f.path || (electron.webUtils && electron.webUtils.getPathForFile ? electron.webUtils.getPathForFile(f) : "") }))
-			.filter((x) => x.path && (!base || !x.path.startsWith(base)));
+			.map((f) => ({ file: f, ext: (f.name.match(/\.([^.]+)$/) || [, ""])[1].toLowerCase(), path: f.path || (electron.webUtils && electron.webUtils.getPathForFile ? electron.webUtils.getPathForFile(f) : "") }))
+			.filter((x) => x.path && !(base && insideFolder(x.path, base)));
 		if (!list.length) return;
 		const ref = this.app.vault.on("create", async (file) => {
-			const x = list.find((o) => !o.done && o.ext === String(file.extension || "").toLowerCase());
-			if (!x) return;
-			const st = await this.app.vault.adapter.stat(file.path).catch(() => null);
-			if (!st || st.size !== x.size) return;
-			x.done = true;
-			try { await electron.shell.trashItem(x.path); }
-			catch (e) { new Notice(`${x.path} is in your vault now, but the original could not go to the Recycle Bin (open elsewhere or locked). Delete it there when you can.`, 10000); }
+			const like = list.filter((o) => !o.done && o.ext === String(file.extension || "").toLowerCase());
+			const copy = like.length ? await this.app.vault.readBinary(file).catch(() => null) : null;
+			if (!copy) return;
+			for (const x of like) {
+				const same = x.file.size === copy.byteLength && sameBytes(await x.file.arrayBuffer().catch(() => null), copy);
+				if (!same || x.done) continue; // taken by another copy while this one was read
+				x.done = true;
+				try { await electron.shell.trashItem(x.path); }
+				catch (e) { new Notice(`${x.path} is in your vault now, but the original could not go to the Recycle Bin (open elsewhere or locked). Delete it there when you can.`, 10000); }
+				break;
+			}
 			if (list.every((o) => o.done)) this.app.vault.offref(ref);
 		});
 		setTimeout(() => this.app.vault.offref(ref), 20000);
@@ -1588,7 +1739,7 @@ module.exports = class StudyOSNotes extends Plugin {
 	async readSecrets(data) {
 		const a = this.app.vault.adapter, p = `${this.manifest.dir}/${SECRETS_FILE}`;
 		let local = {};
-		try { local = JSON.parse(await a.read(p)); } catch (e) { /* first run on this device */ }
+		try { local = JSON.parse(await a.read(p)) || {}; } catch (e) { /* first run on this device */ }
 		if (SECRET_FIELDS.some((k) => data && data[k] && !local[k])) {
 			for (const k of SECRET_FIELDS) if (data[k] && !local[k]) local[k] = data[k];
 			await a.write(p, JSON.stringify(local, null, 2));
@@ -1596,22 +1747,31 @@ module.exports = class StudyOSNotes extends Plugin {
 		// Syncthing must not carry this file to the other devices: its rule goes in this device's .stignore.
 		try {
 			const ig = (await a.exists(".stignore")) ? await a.read(".stignore") : null;
-			if (ig !== null && !ig.split(/\r?\n/).includes(STIGNORE_RULE)) await a.write(".stignore", `${ig.replace(/\s*$/, "\n")}// This device's AI keys (StudyOS Notes)\n${STIGNORE_RULE}\n`);
+			if (ig !== null && !ig.split(/\r?\n/).includes(p)) await a.write(".stignore", `${ig.replace(/\s*$/, "\n")}// This device's AI keys (StudyOS Notes)\n${p}\n`);
 		} catch (e) { console.warn("[StudyOS Notes] .stignore:", e.message); }
 		return local;
 	}
 	async loadSettings() {
 		const data = (await this.loadData()) || {};
-		this.settings = Object.assign({}, DEFAULTS, mergeSecrets(data, await this.readSecrets(data)));
+		const next = Object.assign({}, DEFAULTS, mergeSecrets(data, await this.readSecrets(data)));
+		// The same object, refilled: an open settings tab goes on editing the settings in use.
+		this.settings = this.settings || {};
+		for (const k of Object.keys(this.settings)) delete this.settings[k];
+		Object.assign(this.settings, next);
+		setStyle(this.settings.style);
 	}
 
 	async start() {
 		await this.loadSettings();
-		setStyle(this.settings.style);
+		hasPages = (state) => this.isCourseNote(state);
 		this.symbols = SYMBOLS;
 		this.registerEditorSuggest(new SlashSuggest(this));
 		this.registerEditorSuggest(new SymbolSuggest(this));
 		this.registerEditorExtension([typing(this), typoUndo(this), completion(this), headingKeys(this), letteredLists(), selectionBar(this), tableBar(), Prec.highest(pagesField), pagesChanged]);
+		// The tables and highlight of styles.css are for class notes (every note in the StudyOS vault): marked in the editor, and where a note is rendered.
+		const styled = (f) => typeof CORE_URL !== "string" || this.isCourseFile(f);
+		this.registerEditorExtension(EditorView.editorAttributes.of((view) => { const info = view.state.field(editorInfoField, false); return styled(info && info.file) ? { class: "sn-styled" } : null; }));
+		this.registerMarkdownPostProcessor((el, ctx) => { if (styled(this.app.vault.getAbstractFileByPath(ctx.sourcePath))) el.addClass("sn-styled"); });
 		const cmd = (id, name, run, hotkeys) => this.addCommand({ id, name, editorCallback: (ed) => run(ed), hotkeys });
 		cmd("highlight", "Highlight the selection", (ed) => toggleWrap(ed.cm, "=="), [{ modifiers: ["Mod", "Shift"], key: "H" }]);
 		cmd("row-below", "Table: add a row below", (ed) => tableCommand(ed, "rowBelow"), [{ modifiers: ["Mod", "Alt"], key: "ArrowDown" }]);
@@ -1620,7 +1780,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		cmd("del-col", "Table: delete this column", (ed) => tableCommand(ed, "delCol"));
 		cmd("table", "Insert a table", (ed) => new TableModal(this.app, ed, ed.getCursor()).open(), [{ modifiers: ["Mod", "Alt"], key: "T" }]);
 		cmd("renumber", "Renumber headings (I. / 1. / a))", (ed) => new Notice(renumberEditor(ed) ? "Headings renumbered." : "Headings already in order."));
-		cmd("clean", "Format note (Gemini)", (ed) => cleanNote(this, ed));
+		cmd("clean", "Format note (AI)", (ed) => cleanNote(this, ed));
 		for (const [mode, m] of Object.entries(FORMAT_MODES)) if (mode !== "full") cmd(`clean-${mode}`, `Format note: ${m.name}`, (ed) => cleanNote(this, ed, mode));
 		// For the lecture bar: the day pages of an open note, and turning them.
 		const views = (path) => this.app.workspace.getLeavesOfType("markdown").filter((l) => l.view.file && l.view.file.path === path).map((l) => l.view.editor && l.view.editor.cm).filter(Boolean);
@@ -1634,6 +1794,8 @@ module.exports = class StudyOSNotes extends Plugin {
 			},
 			show: (path, i, session) => { for (const v of views(path)) { const p = v.state.field(pagesField).pages[i]; turnPage(v, i, p && session != null && p.sessions[session] ? p.sessions[session].from : null); } },
 		};
+		// "type: lecture" was just added or removed: the pages and the look follow at once, not at the next key.
+		this.registerEvent(this.app.metadataCache.on("changed", (f) => { for (const v of views(f.path)) { const s = v.state.field(pagesField, false); if (s && s.on !== hasPages(v.state)) v.dispatch({}); } }));
 		// The same moves from the keyboard (command palette, or a hotkey you set).
 		const step = (d) => (ed) => { const s = ed.cm.state.field(pagesField); turnPage(ed.cm, s.all ? s.idx : s.idx + d); };
 		cmd("page-prev", "Pages: previous class day", step(-1));
@@ -1654,10 +1816,9 @@ module.exports = class StudyOSNotes extends Plugin {
 			const ed = leaf && leaf.view && leaf.view.editor;
 			if (ed && leaf.view.file === file && this.isCourseNote(ed.cm.state)) formatItem(menu, ed);
 		}));
-		cmd("insert", "Insert a block", (ed) => { const p = ed.getCursor(); ed.replaceRange("/", p); ed.setCursor({ line: p.line, ch: p.ch + 1 }); });
-		this.registerEvent(this.app.vault.on("modify", (f) => {
-			for (const [root, c] of this._phrases || []) if (!root || f.path.startsWith(`${root}/`)) c.stale = true;
-		}));
+		cmd("insert", "Insert a block", (ed) => { const p = ed.getCursor(); const t = /\S$/.test(ed.getLine(p.line).slice(0, p.ch)) ? " /" : "/"; ed.replaceRange(t, p); ed.setCursor({ line: p.line, ch: p.ch + t.length }); });
+		const changed = (f, old) => { for (const [root, c] of this._phrases || []) if (!root || [f.path, String(old || "")].some((p) => p.startsWith(`${root}/`))) c.stale = true; };
+		for (const ev of ["modify", "delete", "rename"]) this.registerEvent(this.app.vault.on(ev, changed));
 		this.addSettingTab(new Settings(this));
 		// Photos → notes: camera / import, an offline queue read when online, a review before inserting.
 		this.photos = new Photos(this);
@@ -1704,13 +1865,28 @@ module.exports = class StudyOSNotes extends Plugin {
 			this.registerDomEvent(document, "paste", (e) => this.moveOriginals(e.clipboardData), true);
 		}
 	}
-	async save() {
+	/** Saves the settings, one write at a time: two at once could leave the older version on disk. */
+	save() {
+		clearTimeout(this._saveTimer);
+		this._saveTimer = null;
+		const write = () => this.writeSettings();
+		return (this._saving = (this._saving || Promise.resolve()).then(write, write));
+	}
+	/** The same once typing in a settings field pauses, instead of at every key. */
+	saveSoon() {
+		clearTimeout(this._saveTimer);
+		this._saveTimer = setTimeout(() => this.save().catch((e) => this.report("saving the settings", e)), 400);
+	}
+	async writeSettings() {
 		const { data, local } = splitSecrets(this.settings, (await this.loadData()) || {});
 		await this.app.vault.adapter.write(`${this.manifest.dir}/${SECRETS_FILE}`, JSON.stringify(local, null, 2));
 		await this.saveData(data);
 	}
 	/** Settings changed on disk (by sync): picked up without a restart. */
-	async onExternalSettingsChange() { await this.loadSettings(); }
+	async onExternalSettingsChange() {
+		if (this._saveTimer) await this.save(); // a key just typed is not lost to the reload
+		await this.loadSettings();
+	}
 	// @vault-start
 	/** Attach: the file picker; photos are made lighter and go to the course's Photos folder, at the cursor. */
 	async attach() {
@@ -1730,10 +1906,13 @@ module.exports = class StudyOSNotes extends Plugin {
 	/** Numbered headings only in class notes (lectures, anything under 02 Academics/Courses except the course pages). */
 	isCourseNote(state) {
 		const info = state.field(editorInfoField, false);
-		const f = info && info.file;
+		return this.isCourseFile(info && info.file);
+	}
+	isCourseFile(f) {
 		if (!f) return false;
-		const type = (this.app.metadataCache.getFileCache(f) || {}).frontmatter?.type;
-		return ["lecture", "class-note"].includes(type) || (type !== "course" && f.path.startsWith("02 Academics/Courses/"));
+		// "Lecture", or a list with it, counts too.
+		const types = [].concat((this.app.metadataCache.getFileCache(f) || {}).frontmatter?.type ?? []).map((t) => String(t).trim().toLowerCase());
+		return types.some((t) => t === "lecture" || t === "class-note") || (!types.includes("course") && f.path.startsWith("02 Academics/Courses/"));
 	}
 	/** Symbols and blocks you use, per device: kept out of the synced settings so phone and PC never fight over it. */
 	usage(kind = "symbols") {
@@ -1770,11 +1949,12 @@ module.exports = class StudyOSNotes extends Plugin {
 	vaultPhrases() {
 		return this.phrases("", 600000);
 	}
-	/** Every symbol once, with its names (English, then French): [{c, words}]. */
+	/** Every symbol once, with its names (English, then French): [{c, words}]. One listed in two groups (× in sets and operators) has the names of both. */
 	symbolList() {
 		if (!this._symbolList) {
-			this._symbolList = [];
-			for (const [, list] of this.symbols) for (const [c, names] of list) if (!this._symbolList.some((x) => x.c === c)) this._symbolList.push({ c, words: names.split(" ") });
+			const names = new Map();
+			for (const [, list] of this.symbols) for (const [c, words] of list) names.set(c, [...new Set([...(names.get(c) || []), ...words.split(" ")])]);
+			this._symbolList = [...names].map(([c, words]) => ({ c, words }));
 		}
 		return this._symbolList;
 	}
@@ -1782,7 +1962,7 @@ module.exports = class StudyOSNotes extends Plugin {
 	lexicon() {
 		if (this._lex === undefined) {
 			this._lex = null;
-			setTimeout(() => { try { this._lex = new Lexicon(WORD_LISTS); } catch (e) { console.warn("[StudyOS Notes] word lists", e); } }, 0);
+			Lexicon.load(WORD_LISTS).then((lex) => { this._lex = lex; }, (e) => console.warn("[StudyOS Notes] word lists", e));
 		}
 		return this._lex;
 	}
@@ -1802,7 +1982,7 @@ module.exports = class StudyOSNotes extends Plugin {
 	async buildPhrases(root) {
 		const m = new Phrases(), files = this.app.vault.getMarkdownFiles().filter((f) => (!root || f.path.startsWith(`${root}/`)) && !f.path.endsWith(".excalidraw.md"));
 		for (let i = 0; i < files.length; i++) {
-			m.add(plainText(await this.app.vault.cachedRead(files[i])));
+			m.add(plainText(await this.app.vault.cachedRead(files[i]).catch(() => ""))); // deleted meanwhile
 			if (i % 20 === 19) await new Promise((r) => setTimeout(r, 0)); // typing stays smooth while a big course is read
 		}
 		return m;
@@ -1816,7 +1996,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		const f = this.app.vault.getAbstractFileByPath(path);
 		if (f) await this.app.workspace.getLeaf("split", "vertical").openFile(f);
 	}
-	/** A dark Excalidraw drawing in <Course>/Drawings, shown in the note, opened beside it. */
+	/** An Excalidraw drawing (in the colours of Obsidian's theme) in <Course>/Drawings, shown in the note, opened beside it. */
 	async drawing(ed, pos) {
 		const file = this.app.workspace.getActiveFile();
 		const EA = window.ExcalidrawAutomate;
@@ -1833,7 +2013,7 @@ module.exports = class StudyOSNotes extends Plugin {
 		const folder = folderOf(file, "Drawings");
 		await ensureFolder(this.app, folder);
 		const name = freeName(this.app, folder, `${file.basename} · drawing`, "excalidraw.md");
-		ea.canvas.theme = "dark"; // Excalidraw's dark mode (the white page is shown dark)
+		ea.canvas.theme = document.body.classList.contains("theme-light") ? "light" : "dark"; // Excalidraw's dark mode: the white page is shown dark
 		const path = await ea.create({ filename: name, foldername: folder, silent: true });
 		await this.beside(ed, pos, path);
 	}
@@ -1859,13 +2039,13 @@ class Settings extends PluginSettingTab {
 		const inVault = typeof CORE_URL !== "string";
 		const toggle = (key, name, desc) => new Setting(el).setName(name).setDesc(desc).addToggle((t) => t.setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }));
 		toggle("numbering", "Numbered headings", "## + space starts a numbered part, ### a section, #### a subsection…; the numbers stay in order.");
-		new Setting(el).setName("Numbering style").setDesc("Parts · sections · subsections · sub-subsections. Changing it renumbers the note you are in.")
+		new Setting(el).setName("Numbering style").setDesc("Parts · sections · subsections · sub-subsections. Changing it renumbers the class note you are in.")
 			.addDropdown((d) => {
 				for (const [k, v] of Object.entries(STYLES)) d.addOption(k, v.label);
 				d.setValue(s.style).onChange(async (v) => {
 					s.style = v; setStyle(v); await this.plugin.save();
 					const ed = this.app.workspace.activeEditor && this.app.workspace.activeEditor.editor;
-					if (ed) renumberEditor(ed);
+					if (ed && this.plugin.isCourseNote(ed.cm.state)) renumberEditor(ed);
 				});
 			});
 		toggle("trashDropped", "Move dropped files", "Off by default. When on, a file you drop or paste from your computer is copied into the vault, then the original goes to the Recycle Bin.");
@@ -1888,18 +2068,20 @@ class Settings extends PluginSettingTab {
 
 		// AI: both keys, which one to try first, status.
 		new Setting(el).setName("AI").setHeading();
-		const when = (t) => (t ? window.moment(t).calendar(null, { sameDay: "HH:mm", lastDay: "[yesterday] HH:mm", nextDay: "[tomorrow] HH:mm", sameElse: "D MMM HH:mm" }) : "");
 		const keyRow = (field, name, where, provider) => {
-			const set = new Setting(el).setName(name).setDesc(where);
+			const set = new Setting(el).setName(name).setDesc(where), before = s[field];
+			// A new key changes the settings below (models, fallbacks). Not while the row's Test button is being pressed: the click would be lost.
+			const redraw = () => { if (s[field] !== before) this.display(); };
 			set.addText((t) => {
 				t.inputEl.type = "password";
-				t.setPlaceholder("paste the key").setValue(s[field]).onChange(async (v) => { s[field] = v.trim(); await this.plugin.save(); });
-				t.inputEl.addEventListener("blur", () => this.display());
+				t.setPlaceholder("paste the key").setValue(s[field]).onChange((v) => { s[field] = v.trim(); this.plugin.saveSoon(); });
+				t.inputEl.addEventListener("blur", (e) => { if (!set.settingEl.contains(e.relatedTarget)) redraw(); });
 			});
 			set.addButton((b) => b.setButtonText("Test").onClick(async () => {
 				b.setDisabled(true);
 				try { await testReader(s, provider); new Notice(`${name}: works.`); } catch (e) { new Notice(`${name}: not working (${e.message}).`, 8000); }
 				b.setDisabled(false);
+				redraw();
 			}));
 		};
 		keyRow("groqKey", "Groq key", inVault ? "console.groq.com › API Keys. Fast: actions, text files." : "console.groq.com › API Keys. Used by Format note.", "groq");
@@ -1938,7 +2120,7 @@ class Settings extends PluginSettingTab {
 		};
 		const effort = (key, name, desc) => new Setting(el).setName(name).setDesc(desc).addDropdown((d) => d.addOption("low", "Low (fast)").addOption("medium", "Medium").addOption("high", "High (best, slower)").setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }));
 		const fallbacks = (key) => new Setting(el).setName("Fallback models").setDesc("Tried in this order when the main model is busy (high demand, quota). Comma-separated; empty = no fallback.")
-			.addText((t) => { t.inputEl.style.width = "22em"; t.setValue(s[key]).onChange(async (v) => { s[key] = v; await this.plugin.save(); }); });
+			.addText((t) => { t.inputEl.style.width = "22em"; t.setValue(s[key]).onChange((v) => { s[key] = v; this.plugin.saveSoon(); }); });
 		if (s.groqKey) {
 			new Setting(el).setName("Groq models").setHeading();
 			modelPicker("groqModel", "Text model", inVault ? "Answers, actions, formatting. GPT-OSS 120B is a strong default." : "Formats your notes. GPT-OSS 120B is a strong default.", "groq");
