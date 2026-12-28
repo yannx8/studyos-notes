@@ -16,17 +16,22 @@ function likeness(a, b) {
 	return n / (A.size + B.size - n);
 }
 
-/** Longest common subsequence of two line lists: pairs [i, j] in order. */
-function lcs(a, b) {
+/** Longest common subsequence of two line lists: pairs [i, j] in order. The lines both start and end with are matched first: two versions of a long note differ in a few. */
+function lcs(x, y) {
+	let s = 0, e = 0;
+	while (s < x.length && s < y.length && x[s] === y[s]) s++;
+	while (e < x.length - s && e < y.length - s && x[x.length - 1 - e] === y[y.length - 1 - e]) e++;
+	const a = x.slice(s, x.length - e), b = y.slice(s, y.length - e);
 	const n = a.length, m = b.length;
 	const t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
 	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
-	const out = [];
+	const out = Array.from({ length: s }, (_, i) => [i, i]);
 	for (let i = 0, j = 0; i < n && j < m;) {
-		if (a[i] === b[j]) { out.push([i, j]); i++; j++; }
+		if (a[i] === b[j]) { out.push([s + i, s + j]); i++; j++; }
 		else if (t[i + 1][j] >= t[i][j + 1]) i++;
 		else j++;
 	}
+	for (let k = e; k > 0; k--) out.push([x.length - k, y.length - k]);
 	return out;
 }
 
@@ -55,7 +60,9 @@ function mergeLines(older, newer) {
 	return out.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
-const splitFront = (text) => {
+const splitFront = (raw) => {
+	// A copy written by a Windows program ends its lines with \r\n: the same line on both sides must compare equal.
+	const text = raw.replace(/\r\n/g, "\n");
 	const m = /^---\n([\s\S]*?)\n---\n?/.exec(text);
 	return m ? { fm: m[1], body: text.slice(m[0].length) } : { fm: "", body: text };
 };
@@ -69,7 +76,11 @@ function mergeFront(older, newer, parse, dump) {
 	const out = Object.assign({}, A, B);
 	for (const k of Object.keys(A)) {
 		const x = A[k], y = B[k];
-		if (Array.isArray(x) || Array.isArray(y)) out[k] = [...new Set([].concat(x || [], y || []).map(String))].sort();
+		if (Array.isArray(x) || Array.isArray(y)) {
+			// Each value once, as it is (a number stays a number); in order when they are all text, dates mostly.
+			const all = [...new Map([].concat(x ?? [], y ?? []).map((v) => [typeof v === "object" ? JSON.stringify(v) : String(v), v])).values()];
+			out[k] = all.every((v) => typeof v === "string") ? all.sort() : all;
+		}
 		else if (typeof x === "number" && typeof y === "number") out[k] = Math.max(x, y);
 		else if (["last_date", "last_activity"].includes(k) && x && y) out[k] = String(x) > String(y) ? x : y;
 	}
@@ -121,28 +132,30 @@ class SyncGuard {
 		if (!core) return;
 		const fm = (f) => (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {};
 		for (const course of core.termCourses(this.app, core.activeTerm(this.app))) {
+			const gone = new Set(), here = (f) => f && !f.deleted && !gone.has(f);
 			const list = core.courseLectures(this.app, course).slice().sort((x, y) => x.stat.ctime - y.stat.ctime);
 			for (let i = 0; i < list.length; i++) for (let k = i + 1; k < list.length; k++) {
 				const a = list[i], b = list[k];
-				if (!a || !b || a.deleted || b.deleted) continue;
+				if (!here(a) || !here(b)) continue;
 				const sa = [].concat(fm(a).sessions || []).map(String), sb = [].concat(fm(b).sessions || []).map(String);
 				if (Number(fm(a).number) === Number(fm(b).number) && sb.some((x) => sa.includes(x)) && Math.abs(b.stat.ctime - a.stat.ctime) < 36 * 3600e3) {
 					// Syncthing can delete or rename either file on disk while this runs: skip what is gone.
 					if (!(await this.app.vault.adapter.exists(a.path)) || !(await this.app.vault.adapter.exists(b.path))) continue;
-					const older = await this.app.vault.read(b);
-					await this.app.vault.process(a, (text) => mergeNotes(older.replace(/^(\s*---[\s\S]*?---\s*)?\n*# .*\n/, "$1"), text, parseYaml, stringifyYaml));
+					// Where the same line differs, the one written last wins, whichever file was made first.
+					const copy = (await this.app.vault.read(b)).replace(/^(\s*---[\s\S]*?---\s*)?\n*# .*\n/, "$1"), last = b.stat.mtime > a.stat.mtime;
+					await this.app.vault.process(a, (text) => (last ? mergeNotes(text, copy, parseYaml, stringifyYaml) : mergeNotes(copy, text, parseYaml, stringifyYaml)));
 					await this.app.vault.trash(b, false);
-					b.deleted = true;
+					gone.add(b);
 					new Notice(`"${b.basename}" and "${a.basename}" were made for the same class on two devices: merged into "${a.basename}".`, 10000);
 					await this.log(`[[${a.path}|${a.basename}]]: the copy "${b.basename}" made on the other device merged in`);
 				}
 			}
 			const seen = new Map();
-			for (const f of list.filter((x) => !x.deleted)) {
+			for (const f of list.filter(here)) {
 				const n = Number(fm(f).number);
 				if (!n) continue;
 				if (!seen.has(n)) { seen.set(n, f); continue; }
-				const free = Math.max(...list.filter((x) => !x.deleted).map((x) => Number(fm(x).number) || 0)) + 1;
+				const free = Math.max(...list.filter(here).map((x) => Number(fm(x).number) || 0)) + 1;
 				await this.app.fileManager.processFrontMatter(f, (x) => { x.number = free; });
 				await this.app.vault.process(f, (t) => t.replace(new RegExp(`^# ${n} · `, "m"), `# ${free} · `));
 				const name = f.basename.replace(/^\d+/, String(free).padStart(2, "0"));

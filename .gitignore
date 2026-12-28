@@ -1,2 +1,6 @@
 node_modules/
 dist-vault/
+# When the repo is the plugin folder of a vault: AI keys, settings, errors
+secrets.local.json
+data.json
+error.log
